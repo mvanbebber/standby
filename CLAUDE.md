@@ -19,7 +19,8 @@
 - Reader menus (Nov 29, 2026): the top/bottom bars stay hidden until a tap on the top of the page (no Menu pill, not
   shown on open); Draw toolbar is at the TOP (wraps to two rows on narrow screens, Undo/Redo in it); Done hides all menus.
   Half-page turns stay within one PDF (the last page turns to the next song whole).
-- PDF engine must never leave a page blank (owner: "most crucial function"): render watchdog (12 s) restarts the
+- PDF engine must never leave a page blank (owner: "most crucial function"): render watchdog (page on screen: 1.5 s, then 5 s, 12 s; measured recovery from a silently killed worker ≈2.3 s; owner has only 2-3 s between tunes;
+  a page drawn ahead must give way within 0.3 s) restarts the
   PDF.js worker and retries (`restartEngine`), pixel budget for cached canvases, `flushPages()` when the app returns
   from the background, auto retry then a "Tap to try again" button, and thumbnails/margin work only run while the
   reader is closed. Test with t14-style stress: engine killed mid-render and 150 rapid turns.

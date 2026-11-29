@@ -16,7 +16,12 @@ const MAX_PAGES = 7;          // rendered pages kept...
 const PIXEL_BUDGET = 36e6;    // ...and at most this many pixels in all (~145 MB): iOS limits total canvas memory
 const MAX_PIXELS = 6.5e6;     // per page: full sharpness on a 12.9" iPad Pro
 const HI_PIXELS = 12e6;       // a zoomed-in page
-const TIMEOUT = 12000;        // a page that takes longer than this means the engine is stuck: restart it
+// Watchdog (owner: only 2-3 s between tunes). A normal page takes 0.1-0.3 s. The page on screen gets 1.5 s, then
+// the engine restarts and tries again with more time (a genuinely huge page still gets drawn). Pages drawn ahead
+// get longer, but step aside within 0.3 s when the page on screen needs the engine.
+const VISIBLE_TIMEOUTS = [1500, 5000, 12000];
+const AHEAD_TIMEOUT = 8000;
+const YIELD_GRACE = 300;
 
 // ---- the engine: one shared PDF.js worker, restartable ----
 // Rock-solid rule: no page may wait forever. Every render has a watchdog; if the worker hangs or dies
@@ -97,7 +102,10 @@ export function want(list, keep) {
     let e = cache.get(key);
     if (e) {
       cache.delete(key); cache.set(key, e);   // most recently used
-      if (!e.done) e.prio = i;
+      if (!e.done) {
+        if (i === 0 && e.prio > 0 && e === running && !e.hi) e.rearm?.(VISIBLE_TIMEOUTS[Math.min(e.tries, 2)]);
+        e.prio = i;
+      }
       return e.promise;
     }
     e = { key, id: r.id, p: r.p, bw: r.bw, bh: r.bh, dpr: r.dpr, prio: i, done: false, trim: trimOn, hi: !!r.hi, tries: 0 };
@@ -109,7 +117,13 @@ export function want(list, keep) {
   });
   for (const e of [...queue]) if (!wanted.has(e.key)) drop(e);
   if (running && !wanted.has(running.key)) { running.dropped = true; running.task?.cancel(); }
-  else if (running && running.prio > 0 && queue.some(q => q.prio === 0) && running.task) { running.yielded = true; running.task.cancel(); }
+  else if (running && running.prio > 0 && queue.some(q => q.prio === 0)) {
+    // A page drawn ahead is in the way of the page on screen: ask it to stop. If it can't within 0.3 s (it may be
+    // opening a PDF), let it finish on the side and start the page on screen right away, alongside it.
+    const r = running;
+    r.yielded = true; r.task?.cancel();
+    setTimeout(() => { if (running === r) { r.detached = true; r.yielded = false; running = null; pump(); } }, YIELD_GRACE);
+  }
   pump();
   return out;
 }
@@ -125,8 +139,13 @@ function evict(force) {
   }
 }
 
-const withTimeout = (p, ms) => new Promise((res, rej) => {
-  const t = setTimeout(() => rej(Object.assign(new Error('timeout'), { stuck: true })), ms);
+// Runs a job against its watchdog; e.abort(err) ends the wait early (used when a page drawn ahead is in the way).
+// e.rearm(ms) restarts the countdown (a page drawn ahead that you just turned to gets the short deadline).
+const watched = (e, p, ms) => new Promise((res, rej) => {
+  const stuck = () => rej(Object.assign(new Error('timeout'), { stuck: true }));
+  let t = setTimeout(stuck, ms);
+  e.rearm = ms2 => { clearTimeout(t); t = setTimeout(stuck, ms2); };
+  e.abort = err => { clearTimeout(t); rej(err); };
   p.then(v => { clearTimeout(t); res(v); }, err => { clearTimeout(t); rej(err); });
 });
 
@@ -159,10 +178,11 @@ async function pump() {
   queue.sort((a, b) => a.prio - b.prio);
   const e = queue.shift();
   if (!e) { idleWaiters.forEach(f => f()); idleWaiters = []; return; }
-  running = e;
+  running = e; e.startedAt = performance.now();
   const out = {};
   try {
-    const r = await withTimeout(renderJob(e, out), e.hi ? TIMEOUT * 2 : TIMEOUT);
+    const ms = e.prio === 0 ? VISIBLE_TIMEOUTS[Math.min(e.tries, 2)] * (e.hi ? 2 : 1) : AHEAD_TIMEOUT;
+    const r = await watched(e, renderJob(e, out), ms);
     if (e.dropped) throw new Error('dropped');
     Object.assign(e, r, { canvas: out.canvas, done: true });
     e.res(e);
@@ -172,7 +192,7 @@ async function pump() {
     free(out.canvas);
     const mine = cache.get(e.key) === e && !e.dropped;
     if (e.yielded && mine) { e.yielded = false; queue.push(e); }
-    else if (mine && (err.stuck || err.memory || /worker|destroyed|transport/i.test(err.message)) && e.tries < 2) {
+    else if (mine && (err.stuck || err.memory || /worker|destroyed|transport/i.test(err.message)) && e.tries < VISIBLE_TIMEOUTS.length - 1) {
       // Recover and try again: free memory, and if the engine is stuck or gone, start a fresh one.
       e.tries++;
       evict(true);
@@ -180,7 +200,7 @@ async function pump() {
       queue.unshift(e);
     } else { cache.delete(e.key); e.rej(err); }
   }
-  running = null;
+  if (running === e) running = null;   // a page that was set aside (detached) doesn't hold up the queue
   evict();
   pump();
 }
@@ -306,3 +326,6 @@ export async function precomputeCrops(id, bytes) {
   } finally { doc.destroy(); }
 }
 export async function hasAllCrops(id, pages) { const c = cropsFor(id); await c.ready; for (let n = 1; n <= pages; n++) if (!c.pages[n]) return false; return true; }
+
+// For tests: lets a test kill the worker the way iOS does (silently), to prove the watchdog recovers.
+export const _debug = { get worker() { return worker; } };

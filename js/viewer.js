@@ -89,7 +89,7 @@ async function loadScore() {
     try { const d = await R.getDoc(id); s.pageCount = d.numPages; if (sid() === id) show(); } catch { ui.toast('Could not open this PDF'); }
   }
   // Have the next song's marks ready too.
-  if (V.ids[V.idx + 1]) ink.loadMarks(V.ids[V.idx + 1]);
+  if (V.ids[V.idx + 1]) { ink.loadMarks(V.ids[V.idx + 1]); R.getDoc(V.ids[V.idx + 1]).catch(() => {}); }   // open the next song now
 }
 
 // ---------- drawing pages ----------
@@ -115,6 +115,12 @@ function placeholder(slot, g, id, page) {
   slot.paper.style.width = w + 'px'; slot.paper.style.height = h + 'px';
   slot.paper.innerHTML = '<div class="spin"></div>';
   setTimeout(() => { const sp = slot.paper.querySelector('.spin'); if (sp) sp.textContent = 'Loading…'; }, 250);
+  // Still not there after 2 s: offer an instant reload (the watchdog is also working on it).
+  setTimeout(() => {
+    const sp = slot.paper.querySelector('.spin'); if (!sp || slot.sid !== id || slot.page !== page) return;
+    slot.paper.innerHTML = '<button class="retry">Taking longer than usual.<br><b>Tap to reload</b></button>';
+    slot.paper.querySelector('.retry').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); R.restartEngine('tap to reload'); show(); });
+  }, 2000);
 }
 // A page that couldn't be drawn: start the engine fresh and try once more by itself; if that fails too,
 // show a big Tap to try again (never a silent blank page).
