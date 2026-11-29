@@ -213,9 +213,7 @@ svg .fill { fill: currentColor; }
 #vSlider { flex: 1; accent-color: var(--accent); height: 36px; }
 #vHint { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
-#nextBadge { position: absolute; right: calc(12px + var(--sar)); bottom: calc(12px + var(--sab)); z-index: 2; background: rgba(22,24,28,.88); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 14px; font-weight: 600; pointer-events: none; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#viewer:not(.bars-off) #nextBadge { bottom: calc(68px + var(--sab)); }
-#edgeFlash { position: absolute; top: 0; bottom: 0; width: 10px; pointer-events: none; opacity: 0; background: var(--accent); z-index: 2; }
+#viewer:not(.bars-off) #edgeFlash { position: absolute; top: 0; bottom: 0; width: 10px; pointer-events: none; opacity: 0; background: var(--accent); z-index: 2; }
 #edgeFlash.l { left: 0; } #edgeFlash.r { right: 0; }
 #edgeFlash.go { animation: flash .35s ease; }
 
@@ -289,7 +287,6 @@ svg .fill { fill: currentColor; }
 .paper .hsplit.drag::before { height: 6px; top: 19px; }
 
 .paper .hw.bot { bottom: 0; }
-.paper .hw .tag { position: absolute; right: 8px; bottom: 12px; z-index: 2; background: rgba(22,24,28,.85); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 7px; }
 .side-ver { padding: 4px 12px 0; font-size: 11px; color: var(--muted); opacity: .8; }
 .about { display: flex; gap: 14px; align-items: center; margin: 8px 0 10px; font-size: 14px; line-height: 1.45; color: var(--muted); }
 .about b { color: var(--text); font-size: 16px; }
@@ -335,3 +332,8 @@ svg .fill { fill: currentColor; }
 /* Filters row: the bigger search keeps its room; Sort and Select drop to the next row if needed */
 #filters { flex-wrap: wrap; }
 .search { flex: 1 1 300px; min-width: 0; }
+
+/* Next song: in the bottom menu bar only */
+#vNext { font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+#vNext:empty { display: none; }
+#vNext:not(:empty) ~ #vHint { display: none; }

@@ -40,7 +40,6 @@ export function openViewer({ ids, idx = 0, page = 1, name = '', onClose }) {
   setDrawing(false);
   ink.resetUndo();
   showBars(false);   // menus stay out of the way until you tap the top of the page
-  if (!S.settings.menuHint) { S.settings.menuHint = true; saveSettings(); setTimeout(() => ui.toast('Tap the top of the page for the menu', 3500), 400); }
   history.pushState({ viewer: 1 }, '');
   wake(true);
   loadScore();
@@ -218,13 +217,9 @@ function attachHalf(sl, ec, et, tgt) {
   const inkT = document.createElement('canvas'), inkB = document.createElement('canvas');
   top.append(place(et.canvas, et.cssW, et.cssH, tl, 0), place(inkT, et.cssW, et.cssH, tl, 0));
   bot.append(place(ec.canvas, W, H, 0, -split), place(inkB, W, H, 0, -split));
-  const tag = document.createElement('span'); tag.className = 'tag';
-  tag.textContent = tgt.id === id ? `Page ${tgt.p} ↑` : `Next: ${S.scores.get(tgt.id).title} ↑`;
-  top.append(tag);
   // The orange line can be dragged; where it sits is remembered for this page of this score.
   const handle = document.createElement('div');
   handle.className = 'hsplit'; handle.style.top = split + 'px';
-  handle.innerHTML = '<span>⇕ Drag to move the split</span>';
   const setSplit = y => {
     split = Math.round(Math.max(H * 0.12, Math.min(H * 0.88, y)));
     top.style.height = split + 'px'; bot.style.height = (H - split) + 'px';
@@ -238,7 +233,6 @@ function attachHalf(sl, ec, et, tgt) {
     save: () => { (sc.splits ||= {})[page] = Math.round(split / H * 1000) / 1000; db.put('scores', sc); },
   };
   sl.paper.replaceChildren(top, bot, handle);
-  if (!S.settings.splitHint) { S.settings.splitHint = true; saveSettings(); ui.toast('Drag the orange line to move where the page splits', 3500); }
   ink.loadMarks(tgt.id).then(() => ink.drawInk(inkT, tgt.id, tgt.p, et.cssW, et.cssH, et.crop));
   ink.drawInk(inkB, id, V.page, W, H, ec.crop);
 }
@@ -259,13 +253,9 @@ function updateChrome(pages, half) {
   $('#vNight').classList.toggle('on', !!S.settings.night);
   $('#vTwo').classList.toggle('on', !!S.settings.twoUp);
   $('#vHalf').classList.toggle('on', !!S.settings.halfTurns);
-  const atEnd = pages[pages.length - 1] >= n;
-  const badge = $('#nextBadge');
-  if (atEnd && V.ids.length > 1) {
-    const nx = S.scores.get(V.ids[V.idx + 1]);
-    badge.textContent = nx ? `Next: ${V.idx + 2}. ${nx.title} ›` : 'End of setlist';
-    badge.hidden = false;
-  } else badge.hidden = true;
+  // What comes next in the setlist: only in the bottom menu bar (nothing may cover the music).
+  const nx = S.scores.get(V.ids[V.idx + 1]);
+  $('#vNext').textContent = V.ids.length < 2 ? '' : nx ? `Next: ${V.idx + 2}. ${nx.title}` : 'Last song in the set';
 }
 
 // ---------- navigation ----------
@@ -373,7 +363,6 @@ function sharpen() {
     }).catch(() => {}));
   }, 150);
 }
-const zoomHint = () => { if (!S.settings.zoomHint) { S.settings.zoomHint = true; saveSettings(); ui.toast('Zoomed in: drag to look around. Tap “Fit page” to go back.', 3500); } };
 
 // ---------- touches ----------
 // Two fingers: pinch to zoom, move to scroll (in Draw mode too: one finger or the Pencil draws).
@@ -399,7 +388,7 @@ function endPinch() {
   pinch = null;
   cancelAnimationFrame(zraf); zraf = 0;
   if (Z.z < 1.05) return resetZoom();
-  clampPan(); setZoom(Z.z, Z.tx, Z.ty, true); sharpen(); zoomHint();
+  clampPan(); setZoom(Z.z, Z.tx, Z.ty, true); sharpen();
 }
 
 stage.addEventListener('pointerdown', e => {

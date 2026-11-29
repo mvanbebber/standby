@@ -19,6 +19,8 @@
 - Reader menus (Nov 29, 2026): the top/bottom bars stay hidden until a tap on the top of the page (no Menu pill, not
   shown on open); Draw toolbar is at the TOP (wraps to two rows on narrow screens, Undo/Redo in it); Done hides all menus.
   Half-page turns stay within one PDF (the last page turns to the next song whole).
+  Nothing may cover the music unless the owner opened a menu or Draw (Nov 29, 2026): no "Next:" badge (next song is in
+  the bottom bar, `#vNext`), no labels on the half-page split line.
 - PDF engine must never leave a page blank (owner: "most crucial function"): render watchdog (page on screen: 1.5 s, then 5 s, 12 s; measured recovery from a silently killed worker ≈2.3 s; owner has only 2-3 s between tunes;
   a page drawn ahead must give way within 0.3 s) restarts the
   PDF.js worker and retries (`restartEngine`), pixel budget for cached canvases, `flushPages()` when the app returns

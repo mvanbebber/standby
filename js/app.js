@@ -9,7 +9,7 @@ import { writeZip, readZip } from './zip.js';
 import * as fsc from './forscore.js';
 
 // Keep in step with VERSION in sw.js (shown in Settings).
-const APP_VERSION = '2026.11.29.3';
+const APP_VERSION = '2026.11.29.5';
 const COPYRIGHT_YEAR = 2026;
 const $ = s => document.querySelector(s);
 const content = $('#content');
@@ -759,6 +759,10 @@ async function openSettings() {
     ${sw('pencilDraws', 'Apple Pencil writes right away', 'No need to tap Draw first. Fingers still turn pages.')}
     ${sw('trim', 'Trim white margins', 'The music fills the screen from edge to edge. If that would cut off the top or bottom, it shrinks just enough to fit.')}
     ${sw('night', 'Night pages', 'White pages turn dark for dim stages.')}
+    <div class="sheet-section">While you play</div>
+    <p style="margin-top:6px;font-size:14px">Nothing covers the music. <b>Tap the top of the page</b> for the menu (Library, Songs, Draw, next song).
+    Tap the right side to go forward, the left side to go back. <b>Pinch</b> to zoom; drag to look around; turning the page goes back to normal size.
+    With half-page turns on, <b>drag the orange line</b> to choose where the page splits.</p>
     <div class="sheet-section">Foot pedals &amp; keyboards</div>
     <p style="margin-top:6px;font-size:14px">Page-turn pedals work out of the box: → ↓ Page Down and Space go forward, ← ↑ Page Up go back.</p>
     <div class="sheet-section">Coming from forScore?</div>
