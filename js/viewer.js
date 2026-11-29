@@ -391,22 +391,47 @@ function endPinch() {
   clampPan(); setZoom(Z.z, Z.tx, Z.ty, true); sharpen();
 }
 
+// ---------- Apple Pencil: palm rejection (like Notes) ----------
+// While the Pencil touches the screen, and for 0.6 s after, finger/palm touches are ignored (a resting hand
+// can't turn the page or draw). Once the Pencil has been used, big contact areas (a palm) are ignored, and in
+// Draw mode only the Pencil draws: fingers zoom and scroll.
+let penDown = null, penUpAt = 0, penSeen = false, inkTouch = false;
+const ignored = new Set();
+const palmTime = () => penDown !== null || performance.now() - penUpAt < 600;
+const isPalm = e => penSeen && (e.width > 44 || e.height > 44);
+function penStarts() {
+  // a hand that landed just before the Pencil: drop whatever it started
+  if (inkTouch && ink.busy()) ink.cancel();
+  gesture = null; pan = null;
+  if (pinch) { pinch = null; clampPan(); setZoom(Z.z, Z.tx, Z.ty); }
+  for (const id of pts.keys()) ignored.add(id);
+  pts.clear(); swallow = false;
+}
+
 stage.addEventListener('pointerdown', e => {
   if (!V.open || e.target.closest?.('.retry')) return;
+  if (e.pointerType === 'pen') { penDown = e.pointerId; penSeen = true; penStarts(); }
+  else if (e.pointerType === 'touch' && (palmTime() || isPalm(e))) { ignored.add(e.pointerId); return; }
   if (e.pointerType === 'touch') pts.set(e.pointerId, local(e));
   if (e.pointerType === 'touch' && pts.size === 2) { startPinch(); return; }
   if (pinch || swallow || pts.size > 2) return;
   if (startSplitDrag(e)) { e.preventDefault(); gesture = null; return; }
   const pencil = e.pointerType === 'pen' && S.settings.pencilDraws;
-  if (V.drawing || pencil) {
+  const fingerOnlyMoves = V.drawing && e.pointerType === 'touch' && penSeen;   // only the Pencil draws now
+  if ((V.drawing || pencil) && !fingerOnlyMoves) {
     ink.toggleStampPicker(false);
     const sl = slotAt(e);
     if (sl) {
+      inkTouch = e.pointerType === 'touch';
       ink.down(e, sl, !V.drawing); try { stage.setPointerCapture(e.pointerId); } catch {}
       if (!V.drawing) penTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
       return;
     }
     if (V.drawing) return;
+  }
+  if (fingerOnlyMoves) {   // in Draw mode a finger can drag a zoomed page around, nothing else
+    pan = Z.z > 1.001 ? { id: e.pointerId, x0: e.clientX, y0: e.clientY, tx0: Z.tx, ty0: Z.ty, moved: false } : null;
+    gesture = null; return;
   }
   if (!e.isPrimary) { gesture = null; return; }
   gesture = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now() };
@@ -423,6 +448,8 @@ stage.addEventListener('pointermove', e => {
   }
 });
 const lift = e => {
+  if (e.pointerId === penDown) { penDown = null; penUpAt = performance.now(); }
+  if (ignored.delete(e.pointerId)) return true;
   pts.delete(e.pointerId);
   if (pinch) { if (pts.size < 2) { endPinch(); swallow = pts.size > 0; } return true; }
   if (swallow) { if (!pts.size) swallow = false; return true; }
@@ -439,6 +466,7 @@ stage.addEventListener('pointerup', e => {
   }
   if (ink.busy()) { ink.up(e); return; }
   if (splitDrag) return;
+  if (pan && e.pointerId === pan.id && !gesture) { pan = null; return; }
   if (!gesture || e.pointerId !== gesture.id) return;
   const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y; gesture = null;
   if (pan) { const moved = pan.moved; pan = null; if (moved) return; }
@@ -449,7 +477,12 @@ stage.addEventListener('pointerup', e => {
   const back = S.settings.backZone === 'half' ? 0.5 : 0.33;
   if (p.x < W * back) prev(); else next();
 });
-stage.addEventListener('pointercancel', e => { lift(e); ink.cancel(); gesture = null; pan = null; });
+stage.addEventListener('pointercancel', e => {
+  if (lift(e)) return;
+  if (ink.activeId() === e.pointerId) ink.cancel();   // a cancelled palm touch never cancels the Pencil's stroke
+  if (gesture?.id === e.pointerId) gesture = null;
+  if (pan?.id === e.pointerId) pan = null;
+});
 // Trackpad/mouse on a computer: pinch (or Ctrl + scroll) zooms, scrolling moves a zoomed page.
 stage.addEventListener('wheel', e => {
   if (!V.open) return;

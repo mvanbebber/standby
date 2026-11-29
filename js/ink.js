@@ -6,7 +6,7 @@ import { S, saveSettings, esc } from './store.js';
 export const COLORS = ['#1f1f1f', '#d32f2f', '#1e63d6', '#1f9a4a', '#8e44c9', '#f08a00'];
 const PEN_W = [0.0022, 0.0038, 0.0065];
 const HL_W = [0.012, 0.02, 0.032];
-const STAMP_S = [0.045, 0.07, 0.1];
+const STAMP_S = [0.03, 0.045, 0.07];   // small, medium, large (owner, Nov 29, 2026: stamps were too big)
 const TEXT_S = [0.02, 0.028, 0.04];
 
 // ---------- stamps (drawn in a 100 x 100 box centered on 0,0) ----------
@@ -290,6 +290,7 @@ export function cancel() {
   redraw(a.slot);
 }
 export const busy = () => !!active;
+export const activeId = () => active?.id ?? null;
 
 // ---------- toolbar ----------
 const $ = s => document.querySelector(s);
