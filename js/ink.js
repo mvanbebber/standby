@@ -6,7 +6,9 @@ import { S, saveSettings, esc } from './store.js';
 export const COLORS = ['#1f1f1f', '#d32f2f', '#1e63d6', '#1f9a4a', '#8e44c9', '#f08a00'];
 const PEN_W = [0.0022, 0.0038, 0.0065];
 const HL_W = [0.012, 0.02, 0.032];
-const STAMP_S = [0.03, 0.045, 0.07];   // small, medium, large (owner, Nov 29, 2026: stamps were too big)
+const STAMP_S = [0.02, 0.03, 0.045];   // small, medium (default), large: owner made them smaller twice (Nov 29, 2026)
+// Stamps have their own size (S.settings.stampSize) so pen thickness and stamp size don't change each other.
+const sizeKey = () => (S.settings.tool === 'stamp' ? 'stampSize' : 'size');
 const TEXT_S = [0.02, 0.028, 0.04];
 
 // ---------- stamps (drawn in a 100 x 100 box centered on 0,0) ----------
@@ -232,7 +234,7 @@ export function down(e, slot, quick) {
     active.before = items(slot.sid, slot.page).slice();
     active.erased = erase(slot, x, y);
   } else if (tool === 'stamp') {
-    const item = { t: 'st', k: S.settings.stamp, c: color, s: STAMP_S[sz], x: R(x), y: R(y) };
+    const item = { t: 'st', k: S.settings.stamp, c: color, s: STAMP_S[S.settings.stampSize ?? 1], x: R(x), y: R(y) };
     live = { slot, item }; active.item = item;
     redraw(slot);
   } else if (tool === 'text') {
@@ -297,7 +299,7 @@ const $ = s => document.querySelector(s);
 function updateBar() {
   const bar = $('#drawBar'); if (!bar) return;
   bar.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === S.settings.tool));
-  bar.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', +b.dataset.size === S.settings.size));
+  bar.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', +b.dataset.size === (S.settings[sizeKey()] ?? 1)));
   bar.querySelectorAll('#colors button').forEach(b => b.classList.toggle('on', b.dataset.c === S.settings.color));
   document.querySelectorAll('#undoBtn, [data-act=undo]').forEach(b => { b.disabled = !undoStack.length; });
   document.querySelectorAll('#redoBtn, [data-act=redo]').forEach(b => { b.disabled = !redoStack.length; });
@@ -315,7 +317,7 @@ export function setupBar(viewerApi) {
       if (b.dataset.tool === 'stamp' && S.settings.tool === 'stamp') { toggleStampPicker(); return; }
       S.settings.tool = b.dataset.tool;
       if (b.dataset.tool === 'stamp') toggleStampPicker(true); else toggleStampPicker(false);
-    } else if (b.dataset.size) S.settings.size = +b.dataset.size;
+    } else if (b.dataset.size) S.settings[sizeKey()] = +b.dataset.size;
     else if (b.dataset.c) S.settings.color = b.dataset.c;
     else if (b.id === 'undoBtn' || b.dataset.act === 'undo') return restore(undoStack, redoStack);
     else if (b.id === 'redoBtn' || b.dataset.act === 'redo') return restore(redoStack, undoStack);

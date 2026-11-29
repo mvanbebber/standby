@@ -12,6 +12,7 @@ export const DEFAULTS = {
   trim: true,          // trim white margins so the music fills the screen
   sort: 'title',
   tool: 'pen', color: '#d32f2f', size: 1, stamp: 'fermata',
+  stampSize: 1,        // stamps: 0 small, 1 medium (default), 2 large
 };
 
 export const S = {
@@ -26,6 +27,7 @@ export async function load() {
     db.all('scores'), db.all('libraries'), db.all('setlists'), db.get('kv', 'settings'),
   ]);
   if (st) Object.assign(S.settings, st.v);
+  if (S.settings.stampSizes !== 2) { S.settings.stampSize = 1; S.settings.stampSizes = 2; }   // new sizes: start on Medium
   // Older data had folders: each folder becomes a library, loose scores go to "My Library".
   if (!libs.length) {
     const folders = await db.all('folders');
