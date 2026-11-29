@@ -9,7 +9,7 @@ import { writeZip, readZip } from './zip.js';
 import * as fsc from './forscore.js';
 
 // Keep in step with VERSION in sw.js (shown in Settings).
-const APP_VERSION = '2026.11.25.6';
+const APP_VERSION = '2026.11.29';
 const COPYRIGHT_YEAR = 2026;
 const $ = s => document.querySelector(s);
 const content = $('#content');
@@ -65,7 +65,7 @@ $('#scrim').onclick = () => document.body.classList.remove('side-open');
 function go(v) {
   view = v;
   setSelecting(false);
-  query = ''; $('#search').value = '';
+  query = ''; $('#search').value = ''; paintSearchClear?.();
   content.scrollTop = 0;
   render();
 }
@@ -127,6 +127,17 @@ function openScore(id) {
 }
 
 $('#search').addEventListener('input', e => { query = e.target.value.trim(); renderMain(); });
+// Every search box gets a big ✕ that empties it in one tap.
+function clearable(input, onClear) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'sclear'; b.setAttribute('aria-label', 'Clear search'); b.innerHTML = icon('i-x');
+  input.after(b);
+  const paint = () => { b.hidden = !input.value; };
+  input.addEventListener('input', paint); paint();
+  b.addEventListener('click', e => { e.preventDefault(); input.value = ''; paint(); onClear(); input.focus(); });
+  return paint;
+}
+const paintSearchClear = clearable($('#search'), () => { query = ''; renderMain(); });
 $('#sort').addEventListener('change', e => { S.settings.sort = e.target.value; saveSettings(); renderMain(); });
 
 // ---------- selection ----------
@@ -442,6 +453,7 @@ function addSongs(id) {
   };
   draw();
   sh.el.querySelector('#pickQ').oninput = draw;
+  clearable(sh.el.querySelector('#pickQ'), draw);
   listEl.onclick = e => {
     const b = e.target.closest('[data-id]'); if (!b) return;
     const i = sl.items.indexOf(b.dataset.id);
@@ -686,9 +698,12 @@ window.addEventListener('drop', e => {
 const thumbQ = [];
 let thumbing = false;
 function queueThumb(id) { thumbQ.push(id); if (!thumbing) runThumbs(); }
+// Background work waits while music is open, so it never competes with the page you're reading.
+const inLibrary = () => isViewerOpen() ? new Promise(r => window.addEventListener('viewerclosed', () => setTimeout(r, 500), { once: true })) : Promise.resolve();
 async function runThumbs() {
   thumbing = true;
   while (thumbQ.length) {
+    await inLibrary();
     const id = thumbQ.shift();
     const s = S.scores.get(id); if (!s) continue;
     await R.whenIdle();
@@ -714,6 +729,7 @@ function queueCrops(id) { if (!cropQ.includes(id)) cropQ.push(id); if (!cropping
 async function runCrops() {
   cropping = true;
   while (cropQ.length) {
+    await inLibrary();
     const id = cropQ.shift();
     const s = S.scores.get(id); if (!s || !s.pageCount) continue;
     try {

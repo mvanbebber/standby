@@ -44,7 +44,7 @@ export const STAMPS = {
   } },
   vs: { name: 'V.S.', draw: txt('V.S.', 'bold', 46) },
   rit: { name: 'rit.', draw: txt('rit.', 'italic', 56) },
-  atempo: { name: 'a tempo', wide: 1.3, draw: txt('a tempo', 'italic', 50) },
+  atempo: { name: 'a tempo', wide: 1.9, draw: txt('a tempo', 'italic', 48) },
   cut: { name: 'Cut', draw: c => { c.lineWidth = 6; line(c, -30, -30, 30, 30); line(c, 30, -30, -30, 30); c.beginPath(); c.arc(0, 0, 44, 0, Math.PI * 2); c.stroke(); } },
   arrow: { name: 'Arrow', draw: c => { c.lineWidth = 7; line(c, -44, 0, 40, 0); line(c, 18, -20, 42, 0, 18, 20); } },
   circle: { name: 'Circle', draw: c => { c.lineWidth = 5; c.beginPath(); c.arc(0, 0, 42, 0, Math.PI * 2); c.stroke(); } },
@@ -298,8 +298,8 @@ function updateBar() {
   bar.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === S.settings.tool));
   bar.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', +b.dataset.size === S.settings.size));
   bar.querySelectorAll('#colors button').forEach(b => b.classList.toggle('on', b.dataset.c === S.settings.color));
-  $('#undoBtn').disabled = !undoStack.length;
-  $('#redoBtn').disabled = !redoStack.length;
+  document.querySelectorAll('#undoBtn, [data-act=undo]').forEach(b => { b.disabled = !undoStack.length; });
+  document.querySelectorAll('#redoBtn, [data-act=redo]').forEach(b => { b.disabled = !redoStack.length; });
   drawStampIcon($('#stampIcon'), S.settings.stamp, S.settings.tool === 'stamp' ? '#f5a524' : '#c9ced6');
   const hint = { pen: 'Pen: write on the music', hl: 'Highlighter: drag over the music', eraser: 'Eraser: rub over a mark to remove it',
     text: 'Text: tap where the words go', stamp: `Stamp: tap the music to place “${STAMPS[S.settings.stamp].name}” (drag to adjust)` }[S.settings.tool];
@@ -316,8 +316,8 @@ export function setupBar(viewerApi) {
       if (b.dataset.tool === 'stamp') toggleStampPicker(true); else toggleStampPicker(false);
     } else if (b.dataset.size) S.settings.size = +b.dataset.size;
     else if (b.dataset.c) S.settings.color = b.dataset.c;
-    else if (b.id === 'undoBtn') return restore(undoStack, redoStack);
-    else if (b.id === 'redoBtn') return restore(redoStack, undoStack);
+    else if (b.id === 'undoBtn' || b.dataset.act === 'undo') return restore(undoStack, redoStack);
+    else if (b.id === 'redoBtn' || b.dataset.act === 'redo') return restore(redoStack, undoStack);
     else if (b.id === 'clearBtn') return api.clearPages();
     else return;
     saveSettings(); updateBar();
@@ -338,6 +338,7 @@ export function toggleStampPicker(force) {
   const pk = $('#stampPicker');
   const show = force ?? pk.hidden;
   pk.hidden = !show;
+  if (show) pk.style.top = Math.round($('#drawBar').getBoundingClientRect().bottom + 8) + 'px';
   if (show) pk.querySelectorAll('[data-st]').forEach(b => { b.classList.toggle('on', b.dataset.st === S.settings.stamp); drawStampIcon(b.querySelector('canvas'), b.dataset.st); });
 }
 export function clearPage(sid, page) {

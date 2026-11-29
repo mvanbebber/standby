@@ -16,6 +16,13 @@
   mirrored to localStorage `ns-theme` for the `<head>` script. All UI colors are CSS variables in `app.css`
   (`:root` dark, `:root[data-theme="light"]` light): new colors need both. `#sbShade` keeps a dark strip behind the
   iPad status bar in light mode (its text is white).
+- Reader menus (Nov 29, 2026): the top/bottom bars stay hidden until a tap on the top of the page (no Menu pill, not
+  shown on open); Draw toolbar is at the TOP (wraps to two rows on narrow screens, Undo/Redo in it); Done hides all menus.
+  Half-page turns stay within one PDF (the last page turns to the next song whole).
+- PDF engine must never leave a page blank (owner: "most crucial function"): render watchdog (12 s) restarts the
+  PDF.js worker and retries (`restartEngine`), pixel budget for cached canvases, `flushPages()` when the app returns
+  from the background, auto retry then a "Tap to try again" button, and thumbnails/margin work only run while the
+  reader is closed. Test with t14-style stress: engine killed mid-render and 150 rapid turns.
 - Data lives in IndexedDB (`js/db.js`): scores, files, thumbs, marks, setlists, libraries (one per band), kv.
   Old `folders` are migrated into libraries on load (`js/store.js`).
 - Owner's choices (Nov 24, 2026): libraries replace folders (one per band); half-page turns yes; no bookmarks

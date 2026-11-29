@@ -104,7 +104,6 @@
 
 <div id="viewer" hidden>
   <div id="stage"></div>
-  <button id="pullTab" aria-label="Show menu"><svg><use href="#i-menu"/></svg><span>Menu</span></button>
   <div id="nextBadge" hidden></div>
   <div id="edgeFlash"></div>
   <header id="vTop" class="vbar">
@@ -141,6 +140,8 @@
     </div>
     <div class="sep"></div>
     <div class="tools">
+      <button data-act="undo"><svg><use href="#i-undo"/></svg><span>Undo</span></button>
+      <button data-act="redo"><svg><use href="#i-redo"/></svg><span>Redo</span></button>
       <button id="clearBtn"><svg><use href="#i-trash"/></svg><span>Clear page</span></button>
     </div>
     <button id="drawDone" class="btn accent">Done</button>

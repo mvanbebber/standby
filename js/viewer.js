@@ -25,11 +25,9 @@ const step = () => (geom().two ? 2 : 1);
 const lastStart = n => (geom().two ? 1 + 2 * Math.floor((n - 1) / 2) : n);
 const halfOn = () => S.settings.halfTurns && !V.drawing && !geom().two;
 // What the top half shows during a half-page turn: the next page, or the next song's first page.
-function halfTarget() {
+function halfTarget() {   // half-page turns stay inside one PDF; the last page turns to the next song whole
   const n = score().pageCount || 1;
-  if (V.page < n) return { id: sid(), p: V.page + 1 };
-  const nx = V.ids[V.idx + 1];
-  return nx ? { id: nx, p: 1 } : null;
+  return V.page < n ? { id: sid(), p: V.page + 1 } : null;
 }
 
 // ---------- open / close ----------
@@ -41,9 +39,8 @@ export function openViewer({ ids, idx = 0, page = 1, name = '', onClose }) {
   viewer.classList.toggle('night', !!S.settings.night);
   setDrawing(false);
   ink.resetUndo();
-  showBars(true);
-  clearTimeout(V.barTimer);
-  V.barTimer = setTimeout(() => showBars(false), 2200);
+  showBars(false);   // menus stay out of the way until you tap the top of the page
+  if (!S.settings.menuHint) { S.settings.menuHint = true; saveSettings(); setTimeout(() => ui.toast('Tap the top of the page for the menu', 3500), 400); }
   history.pushState({ viewer: 1 }, '');
   wake(true);
   loadScore();
@@ -70,7 +67,19 @@ async function wake(on) {
     else if (!on && lock) { await lock.release(); lock = null; }
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (V.open && document.visibilityState === 'visible') wake(true); });
+// Coming back after the app was in the background: iOS may have wiped drawn pages to save memory
+// (they would show blank), so draw what's on screen fresh, marks too.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  if (V.open) wake(true);
+  if (hiddenAt && Date.now() - hiddenAt > 1500) {
+    R.flushPages();
+    if (V.open) { V.slots.forEach(sl => { sl.key = ''; }); show(); }
+  }
+  hiddenAt = 0;
+});
+window.addEventListener('pageshow', e => { if (e.persisted && V.open) { R.flushPages(); show(); } });
 
 async function loadScore() {
   const id = sid(), s = score();
@@ -106,6 +115,16 @@ function placeholder(slot, g, id, page) {
   slot.paper.style.width = w + 'px'; slot.paper.style.height = h + 'px';
   slot.paper.innerHTML = '<div class="spin"></div>';
   setTimeout(() => { const sp = slot.paper.querySelector('.spin'); if (sp) sp.textContent = 'Loading…'; }, 250);
+}
+// A page that couldn't be drawn: start the engine fresh and try once more by itself; if that fails too,
+// show a big Tap to try again (never a silent blank page).
+let autoRetryKey = '';
+function failed(slot, gen) {
+  if (gen !== V.gen || !V.open) return;
+  const key = `${sid()}|${V.page}|${V.half}`;
+  if (autoRetryKey !== key) { autoRetryKey = key; R.restartEngine('page failed'); setTimeout(() => { if (V.open) show(); }, 200); return; }
+  slot.paper.innerHTML = '<button class="retry">Couldn’t draw this page.<br><b>Tap to try again</b></button>';
+  slot.paper.querySelector('.retry').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); autoRetryKey = ''; R.restartEngine('tap to retry'); show(); });
 }
 
 function show() {
@@ -151,7 +170,7 @@ function show() {
     const pr = proms[k++];
     const sl = V.slots[i];
     if (sl.key === R.keyOf(id, p, g.bw, g.bh, d)) return;
-    pr.then(e => { if (gen === V.gen && V.open) attach(sl, e, id, p); }).catch(() => {});
+    pr.then(e => { if (gen === V.gen && V.open) attach(sl, e, id, p); }).catch(err => { if (err?.message !== 'dropped') failed(sl, gen); });
   });
   updateChrome(pages.filter(Boolean));
 }
@@ -175,7 +194,7 @@ function showHalf(gen, g, d, tgt) {
   const proms = R.want(req, [kc, kt]);
   if (!(ec && et)) {
     placeholder(sl, g, id, V.page);
-    Promise.all([proms[0], proms[1]]).then(([a, b]) => { if (gen === V.gen && V.open && V.half) attachHalf(sl, a, b, tgt); }).catch(() => {});
+    Promise.all([proms[0], proms[1]]).then(([a, b]) => { if (gen === V.gen && V.open && V.half) attachHalf(sl, a, b, tgt); }).catch(err => { if (err?.message !== 'dropped') failed(sl, gen); });
   }
   updateChrome([V.page], tgt);
 }
@@ -249,10 +268,8 @@ export function next() {
   if (halfOn()) {
     // Half-page turns: the first press swaps in the top half of what comes next, the second finishes the turn.
     if (!V.half) {
-      if (!halfTarget()) return flash('r');
-      V.half = true; show(); showBars(false); return;
-    }
-    V.half = false;
+      if (halfTarget()) { V.half = true; show(); showBars(false); return; }
+    } else V.half = false;
   }
   if (V.page + step() <= n) { V.page += step(); show(); }
   else if (V.idx < V.ids.length - 1) { V.idx++; V.page = 1; ink.cancel(); loadScore(); }
@@ -380,7 +397,7 @@ function endPinch() {
 }
 
 stage.addEventListener('pointerdown', e => {
-  if (!V.open) return;
+  if (!V.open || e.target.closest?.('.retry')) return;
   if (e.pointerType === 'touch') pts.set(e.pointerId, local(e));
   if (e.pointerType === 'touch' && pts.size === 2) { startPinch(); return; }
   if (pinch || swallow || pts.size > 2) return;
@@ -471,8 +488,7 @@ window.addEventListener('resize', () => { if (!V.open) return; clearTimeout(resi
 
 $('#vClose').onclick = () => closeViewer();
 $('#vDraw').onclick = () => setDrawing(true);
-$('#drawDone').onclick = () => { setDrawing(false); showBars(true); };   // Library is one tap away again
-$('#pullTab').onclick = () => showBars(true);
+$('#drawDone').onclick = () => { setDrawing(false); showBars(false); };   // menus hide until you tap the top again
 $('#dPrev').onclick = () => prev();
 $('#dNext').onclick = () => next();
 $('#vNight').onclick = () => { S.settings.night = !S.settings.night; viewer.classList.toggle('night', S.settings.night); saveSettings(); updateChrome(V.slots.filter(s => s.page).map(s => s.page)); };

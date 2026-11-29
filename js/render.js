@@ -1,6 +1,7 @@
 // PDF rendering built for instant page turns:
 //  - one shared PDF.js worker (no worker start-up per score)
-//  - open documents are kept (last 4), so going back to a score is immediate
+//  - open documents are kept (last 3), so going back to a score is immediate
+//  - a watchdog restarts the engine if it ever gets stuck, so a page can't stay blank
 //  - pages render through one priority queue: the page on screen jumps ahead of prefetches,
 //    and a prefetch that is in the way gets cancelled and retried later
 //  - finished pages stay in a small cache of canvases, so a turn just swaps a canvas in
@@ -10,17 +11,32 @@ import * as db from './db.js';
 const BASE = new URL('../vendor/pdfjs/', import.meta.url).href;
 pdfjs.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.mjs';
 
-const MAX_DOCS = 4;
-const MAX_PAGES = 7;          // rendered pages kept (iOS limits total canvas memory)
+const MAX_DOCS = 3;
+const MAX_PAGES = 7;          // rendered pages kept...
+const PIXEL_BUDGET = 36e6;    // ...and at most this many pixels in all (~145 MB): iOS limits total canvas memory
 const MAX_PIXELS = 6.5e6;     // per page: full sharpness on a 12.9" iPad Pro
+const HI_PIXELS = 12e6;       // a zoomed-in page
+const TIMEOUT = 12000;        // a page that takes longer than this means the engine is stuck: restart it
 
-let worker;
+// ---- the engine: one shared PDF.js worker, restartable ----
+// Rock-solid rule: no page may wait forever. Every render has a watchdog; if the worker hangs or dies
+// (iOS can kill it under memory pressure), it is thrown away with every open document, a new one starts,
+// and the page is tried again.
+let worker = null, epoch = 0;
 const opts = data => ({
   data, worker: (worker ||= new pdfjs.PDFWorker()),
   standardFontDataUrl: BASE + 'standard_fonts/', isEvalSupported: false,
 });
-
 export async function openBytes(bytes) { return pdfjs.getDocument(opts(bytes)).promise; }
+
+export function restartEngine(reason) {
+  console.warn('PDF engine restart:', reason);
+  epoch++;
+  for (const p of docs.values()) p.then(d => d.destroy()).catch(() => {});
+  docs.clear();
+  try { worker?.destroy(); } catch {}
+  worker = null;
+}
 
 const docs = new Map();
 export function getDoc(id) {
@@ -31,7 +47,7 @@ export function getDoc(id) {
     if (!f) throw new Error('PDF missing');
     return openBytes(new Uint8Array(await f.blob.arrayBuffer()));
   })();
-  p.catch(() => docs.delete(id));
+  p.catch(() => { if (docs.get(id) === p) docs.delete(id); });
   docs.set(id, p);
   while (docs.size > MAX_DOCS) {
     const [k, v] = docs.entries().next().value;
@@ -43,7 +59,7 @@ export function getDoc(id) {
 export function forgetDoc(id) {
   const p = docs.get(id);
   if (p) { docs.delete(id); p.then(d => d.destroy()).catch(() => {}); }
-  for (const [k, e] of cache) if (e.id === id) drop(e);
+  for (const [, e] of cache) if (e.id === id) drop(e);
 }
 
 // ---- page cache + queue ----
@@ -57,14 +73,19 @@ let idleWaiters = [];
 let trimOn = true;
 export function setTrim(on) { trimOn = !!on; }
 export const keyOf = (id, p, bw, bh, dpr) => `${id}|${p}|${bw}|${bh}|${dpr}|${trimOn ? 't' : 'f'}`;
-export function peek(key) { const e = cache.get(key); return e && e.done ? e : null; }
+export function peek(key) { const e = cache.get(key); return e && e.done && e.canvas ? e : null; }
 
+function free(canvas) { if (canvas) canvas.width = canvas.height = 0; }
 function drop(e) {
   cache.delete(e.key);
   queue = queue.filter(q => q !== e);
-  if (e.canvas) { e.canvas.width = e.canvas.height = 0; e.canvas = null; }
-  if (!e.done) { e.dropped = true; if (e.task) e.task.cancel(); else e.rej(new Error('dropped')); }
+  free(e.canvas); e.canvas = null;
+  if (!e.done) { e.dropped = true; if (e.task) e.task.cancel(); else if (e !== running) e.rej(new Error('dropped')); }
 }
+
+// Forget every rendered page (they are drawn again when needed). Used when the app comes back from the
+// background: iOS may have wiped canvases while it was away, and a wiped canvas shows as a blank page.
+export function flushPages() { for (const e of [...cache.values()]) if (e.done) drop(e); }
 
 // Ask for exactly this set of pages (in priority order). Anything else still waiting is dropped.
 export function want(list, keep) {
@@ -79,7 +100,7 @@ export function want(list, keep) {
       if (!e.done) e.prio = i;
       return e.promise;
     }
-    e = { key, id: r.id, p: r.p, bw: r.bw, bh: r.bh, dpr: r.dpr, prio: i, done: false, trim: trimOn, hi: !!r.hi };
+    e = { key, id: r.id, p: r.p, bw: r.bw, bh: r.bh, dpr: r.dpr, prio: i, done: false, trim: trimOn, hi: !!r.hi, tries: 0 };
     e.promise = new Promise((res, rej) => { e.res = res; e.rej = rej; });
     e.promise.catch(() => {});
     cache.set(key, e);
@@ -93,14 +114,44 @@ export function want(list, keep) {
   return out;
 }
 
-function evict() {
-  const doneEntries = [...cache.values()].filter(e => e.done);
-  let extra = doneEntries.length - MAX_PAGES;
+function evict(force) {
+  const doneEntries = [...cache.values()].filter(e => e.done);   // oldest first
+  let count = doneEntries.length, pixels = doneEntries.reduce((n, e) => n + (e.canvas ? e.canvas.width * e.canvas.height : 0), 0);
   for (const e of doneEntries) {
-    if (extra <= 0) break;
+    if (!force && count <= MAX_PAGES && pixels <= PIXEL_BUDGET) break;
     if (pinned.has(e.key)) continue;
-    drop(e); extra--;
+    pixels -= e.canvas ? e.canvas.width * e.canvas.height : 0; count--;
+    drop(e);
   }
+}
+
+const withTimeout = (p, ms) => new Promise((res, rej) => {
+  const t = setTimeout(() => rej(Object.assign(new Error('timeout'), { stuck: true })), ms);
+  p.then(v => { clearTimeout(t); res(v); }, err => { clearTimeout(t); rej(err); });
+});
+
+async function renderJob(e, out) {
+  const doc = await getDoc(e.id);
+  if (e.dropped) throw new Error('dropped');
+  const page = await doc.getPage(Math.min(e.p, doc.numPages));
+  const v1 = page.getViewport({ scale: 1 });
+  const crop = e.trim ? viewRect(await cropOf(e.id, e.p, page), v1, e.bw, e.bh) : FULL;
+  if (e.dropped) throw new Error('dropped');
+  const cw = v1.width * (crop[2] - crop[0]), ch = v1.height * (crop[3] - crop[1]);
+  const fit = Math.min(e.bw / cw, e.bh / ch);
+  let px = fit * e.dpr;
+  const cap = e.hi ? HI_PIXELS : MAX_PIXELS;
+  if (cw * ch * px * px > cap) px = Math.sqrt(cap / (cw * ch));
+  const vp = page.getViewport({ scale: px, offsetX: -crop[0] * v1.width * px, offsetY: -crop[1] * v1.height * px });
+  const canvas = out.canvas = document.createElement('canvas');
+  canvas.width = Math.floor(cw * px); canvas.height = Math.floor(ch * px);
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw Object.assign(new Error('no canvas memory'), { memory: true });   // iOS ran out of canvas memory
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  e.task = page.render({ canvasContext: ctx, viewport: vp });
+  await e.task.promise;
+  e.task = null;
+  return { cssW: Math.round(cw * fit), cssH: Math.round(ch * fit), crop };
 }
 
 async function pump() {
@@ -109,35 +160,25 @@ async function pump() {
   const e = queue.shift();
   if (!e) { idleWaiters.forEach(f => f()); idleWaiters = []; return; }
   running = e;
-  let canvas;
+  const out = {};
   try {
-    const doc = await getDoc(e.id);
+    const r = await withTimeout(renderJob(e, out), e.hi ? TIMEOUT * 2 : TIMEOUT);
     if (e.dropped) throw new Error('dropped');
-    const page = await doc.getPage(Math.min(e.p, doc.numPages));
-    const v1 = page.getViewport({ scale: 1 });
-    const crop = e.trim ? viewRect(await cropOf(e.id, e.p, page), v1, e.bw, e.bh) : FULL;
-    if (e.dropped) throw new Error('dropped');
-    const cw = v1.width * (crop[2] - crop[0]), ch = v1.height * (crop[3] - crop[1]);
-    const fit = Math.min(e.bw / cw, e.bh / ch);
-    let px = fit * e.dpr;
-    const cap = e.hi ? 16e6 : MAX_PIXELS;   // a zoomed-in page may use iOS's largest canvas
-    if (cw * ch * px * px > cap) px = Math.sqrt(cap / (cw * ch));
-    const vp = page.getViewport({ scale: px, offsetX: -crop[0] * v1.width * px, offsetY: -crop[1] * v1.height * px });
-    canvas = document.createElement('canvas');
-    canvas.width = Math.floor(cw * px); canvas.height = Math.floor(ch * px);
-    const ctx = canvas.getContext('2d', { alpha: false });
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    e.task = page.render({ canvasContext: ctx, viewport: vp });
-    await e.task.promise;
-    e.task = null;
-    e.canvas = canvas; e.cssW = Math.round(cw * fit); e.cssH = Math.round(ch * fit); e.crop = crop;
-    e.done = true;
+    Object.assign(e, r, { canvas: out.canvas, done: true });
     e.res(e);
   } catch (err) {
+    try { e.task?.cancel(); } catch {}
     e.task = null;
-    if (canvas) canvas.width = canvas.height = 0;
-    if (e.yielded && !e.dropped && cache.get(e.key) === e) { e.yielded = false; queue.push(e); }
-    else { cache.delete(e.key); e.rej(err); }
+    free(out.canvas);
+    const mine = cache.get(e.key) === e && !e.dropped;
+    if (e.yielded && mine) { e.yielded = false; queue.push(e); }
+    else if (mine && (err.stuck || err.memory || /worker|destroyed|transport/i.test(err.message)) && e.tries < 2) {
+      // Recover and try again: free memory, and if the engine is stuck or gone, start a fresh one.
+      e.tries++;
+      evict(true);
+      if (!err.memory || e.tries > 1) restartEngine(err.message);
+      queue.unshift(e);
+    } else { cache.delete(e.key); e.rej(err); }
   }
   running = null;
   evict();
