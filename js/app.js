@@ -9,7 +9,7 @@ import { writeZip, readZip } from './zip.js';
 import * as fsc from './forscore.js';
 
 // Keep in step with VERSION in sw.js (shown in Settings).
-const APP_VERSION = '2026.11.30';
+const APP_VERSION = '2026.11.30.2';
 const COPYRIGHT_YEAR = 2026;
 const $ = s => document.querySelector(s);
 const content = $('#content');
@@ -85,9 +85,10 @@ function renderMain() {
   list = list.filter(s => matches(s, query));
   $('#viewTitle').textContent = title;
   $('#viewSub').textContent = sub;
-  head.innerHTML = `<button class="btn ghost" id="addPhotos">${icon('i-plus')}<span>Photos</span></button><button class="btn accent" id="addBtn">${icon('i-plus')}<span>Add PDFs</span></button>`;
+  head.innerHTML = `<button class="btn ghost" id="addFolder">${icon('i-folder')}<span>Folder</span></button><button class="btn ghost" id="addPhotos">${icon('i-plus')}<span>Photos</span></button><button class="btn accent" id="addBtn">${icon('i-plus')}<span>Add PDFs</span></button>`;
   $('#addBtn').onclick = pickFiles;
   $('#addPhotos').onclick = pickPhotos;
+  $('#addFolder').onclick = pickFolder;
 
   if (!libScores().length) {
     content.innerHTML = `<div class="empty"><h2>${S.scores.size ? `Add music to “${esc(curLib().name)}”` : 'Add your sheet music'}</h2>
@@ -518,6 +519,15 @@ function pickFiles() { const i = $('#fileInput'); i.value = ''; i.click(); }
 function pickPhotos() { const i = $('#photoInput'); i.value = ''; i.click(); }
 $('#fileInput').addEventListener('change', e => importFiles([...e.target.files]));
 $('#photoInput').addEventListener('change', e => importFiles([...e.target.files]));
+// A whole folder (and its subfolders) at once: every PDF in it is added, anything else is quietly skipped.
+// Adding the same folder again later only brings in the new PDFs (the rest are already here).
+function pickFolder() { const i = $('#folderInput'); i.value = ''; i.click(); }
+$('#folderInput').addEventListener('change', e => {
+  const all = [...e.target.files];
+  const pdfs = all.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!pdfs.length) return ui.toast(all.length ? 'No PDFs in that folder' : 'Nothing picked', 3000);
+  importFiles(pdfs, { folder: true });
+});
 const isImage = f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name);
 
 // Photos of music (JPG, PNG, HEIC...) become a PDF: one page per photo, white paper behind it.
@@ -572,7 +582,7 @@ async function photosToFiles(images) {
 }
 
 const isForScore = f => /\.(4sb|4ss|4sc)$/i.test(f.name);
-async function importFiles(files) {
+async function importFiles(files, { folder = false } = {}) {
   const zips = files.filter(f => /\.zip$/i.test(f.name) || f.type === 'application/zip');
   const fsFiles = files.filter(f => isForScore(f) || /\.xml$/i.test(f.name));
   const images = files.filter(f => !zips.includes(f) && !fsFiles.includes(f) && isImage(f));
@@ -585,7 +595,9 @@ async function importFiles(files) {
   const libraryId = curLib().id;
   const sl = view.type === 'setlist' ? setlistOf(view.id) : null;
   const added = [], dupes = [], notPdf = [];
+  let n = 0;
   for (const f of pdfs) {
+    if (pdfs.length > 3) ui.toast(`Adding ${++n} of ${pdfs.length}…`, 10000);
     try {
       const buf = await f.arrayBuffer();
       const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
@@ -607,6 +619,7 @@ async function importFiles(files) {
   const where = sl ? ` to “${sl.name}”` : S.libraries.length > 1 ? ` to “${curLib().name}”` : '';
   const why = [];
   if (dupes.length) why.push(dupes.length === 1 ? `“${cleanTitle(dupes[0])}” is already here` : `${dupes.length} already here`);
+  if (folder && !added.length && dupes.length && !notPdf.length) { render(); return ui.toast(`No new PDFs: all ${dupes.length} are already here`, 3500); }
   if (notPdf.length) why.push(notPdf.length === 1 ? `“${notPdf[0]}” isn’t a PDF or photo` : `${notPdf.length} files aren’t PDFs or photos`);
   ui.toast((added.length ? `Added ${plural(added.length, 'score')}${where}` : 'Nothing added') + (why.length ? ` · ${why.join(' · ')}` : ''), why.length ? 5000 : 3000);
 }

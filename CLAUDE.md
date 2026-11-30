@@ -33,6 +33,8 @@
 - Adding music (Nov 30, 2026): PDFs via Add PDFs; photos (JPG/PNG/HEIC) via the Photos button become PDFs in
   `imagesToPdf()` (several picked together: one multi-page score or separate scores). Password-protected PDFs ask once
   (`unlock()`, password kept in the score record on the device); damaged files show why (`R.errorKind`) instead of retrying.
+  Folder button (`#folderInput`, webkitdirectory): every PDF in a folder and its subfolders; re-adding a folder adds only
+  new ones. A web app can't search the whole iPad (Apple only allows files the user picks).
 - Data lives in IndexedDB (`js/db.js`): scores, files, thumbs, marks, setlists, libraries (one per band), kv.
   Old `folders` are migrated into libraries on load (`js/store.js`).
 - Owner's choices (Nov 24, 2026): libraries replace folders (one per band); half-page turns yes; no bookmarks
