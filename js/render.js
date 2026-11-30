@@ -218,6 +218,21 @@ export function whenIdle() {
   return new Promise(r => idleWaiters.push(r));
 }
 
+// A small preview of one page (for the page strip), drawn from the already open document.
+export async function pageThumb(id, p, width) {
+  const doc = await getDoc(id);
+  const page = await doc.getPage(p);
+  const v1 = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: width / v1.width });
+  const c = document.createElement('canvas');
+  c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const ctx = c.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('no canvas memory');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  return c;
+}
+
 // First-page thumbnail as a JPEG, plus the page count. Opens its own copy of the document
 // so it never pushes the scores you are reading out of the cache.
 export async function makeThumb(bytes, width = 360, password) {

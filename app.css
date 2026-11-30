@@ -340,3 +340,13 @@ svg .fill { fill: currentColor; }
 
 .paper .retry small { display: block; margin-top: 8px; font-size: 14px; color: #666; max-width: 80%; margin-inline: auto; }
 #headActions #addPhotos span { font-weight: 600; }
+
+/* Page strip in the bottom menu bar */
+#vBottom { flex-direction: column; align-items: stretch; gap: 6px; }
+#vBottom .vrow { display: flex; align-items: center; gap: 8px; }
+#vStrip { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 4px 4px; scrollbar-width: thin; }
+#vStrip[hidden] { display: none; }
+.vthumb { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 72px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.vthumb canvas { width: 72px; height: auto; aspect-ratio: 0.773; object-fit: contain; background: #fff; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.vthumb.cur canvas { outline: 3px solid var(--accent); outline-offset: 1px; }
+.vthumb.cur span { color: var(--accent-text); }

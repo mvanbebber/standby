@@ -52,6 +52,7 @@ export function closeViewer(fromHistory) {
   setDrawing(false);
   viewer.hidden = true;
   zoomer.innerHTML = ''; V.slots = []; Z.key = ''; setZoom(1, 0, 0);
+  stripThumbs.clear(); stripFor = ''; strip.innerHTML = ''; stripQ = [];
   R.want([], []);
   wake(false);
   if (!fromHistory && history.state?.viewer) history.back();
@@ -255,6 +256,8 @@ function refreshInk() { for (const sl of V.slots) if (sl.w) ink.drawInk(sl.ink, 
 
 function updateChrome(pages, half) {
   const s = score(), n = s.pageCount || 1;
+  buildStrip();
+  strip.querySelectorAll('.vthumb').forEach(b => b.classList.toggle('cur', pages.includes(+b.dataset.p)));
   $('#vTitle').textContent = s.title;
   const bits = [];
   if (s.composer) bits.push(s.composer);
@@ -301,7 +304,70 @@ function goTo(idx, page = 1) { V.half = false; V.idx = idx; V.page = page; ink.c
 function showBars(on) {
   clearTimeout(V.barTimer);
   viewer.classList.toggle('bars-off', !on);
+  if (on) stripShown();
 }
+
+// ---------- page strip (bottom menu bar, PDFs with 3+ pages) ----------
+// Small page previews to swipe through and tap to jump. Only there while the menus are open, and the previews
+// are drawn one at a time when nothing else is being drawn, so page turns never wait for them.
+const strip = $('#vStrip');
+const stripThumbs = new Map();   // "id|page" -> small canvas, kept while the reader is open
+let stripFor = '', stripObs = null, stripQ = [], stripBusy = false;
+function buildStrip() {
+  const id = sid(), n = score().pageCount || 0;
+  const key = `${id}|${n}`;
+  if (stripFor === key) return;
+  stripFor = key;
+  stripObs?.disconnect(); stripQ = [];
+  strip.innerHTML = '';
+  strip.hidden = n < 3;
+  if (n < 3) return;
+  stripObs = new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) { stripQ.push(+en.target.dataset.p); stripObs.unobserve(en.target); }
+    drawStrip();
+  }, { root: strip, rootMargin: '0px 300px' });
+  for (let p = 1; p <= n; p++) {
+    const b = document.createElement('button');
+    b.className = 'vthumb'; b.dataset.p = p;
+    b.innerHTML = `<canvas width="156" height="202"></canvas><span>${p}</span>`;
+    const c = stripThumbs.get(`${id}|${p}`);
+    if (c) paintThumb(b.firstChild, c); else stripObs.observe(b);
+    strip.append(b);
+  }
+}
+function paintThumb(target, src) {
+  target.width = src.width; target.height = src.height;
+  target.getContext('2d').drawImage(src, 0, 0);
+}
+async function drawStrip() {
+  if (stripBusy) return;
+  stripBusy = true;
+  try {
+    while (stripQ.length && V.open && !viewer.classList.contains('bars-off')) {
+      const id = sid(), p = stripQ.shift(), k = `${id}|${p}`;
+      if (stripThumbs.has(k)) continue;
+      await R.whenIdle();   // the music always comes first
+      if (sid() !== id) break;
+      try {
+        const c = await Promise.race([R.pageThumb(id, p, 156), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]);
+        stripThumbs.set(k, c);
+        const el = strip.querySelector(`.vthumb[data-p="${p}"] canvas`);
+        if (el && sid() === id) paintThumb(el, c);
+      } catch {}
+    }
+  } finally { stripBusy = false; }
+}
+function stripShown() {
+  buildStrip();
+  if (strip.hidden) return;
+  const cur = strip.querySelector('.vthumb.cur');
+  if (cur) strip.scrollLeft = cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2;
+  drawStrip();
+}
+strip.addEventListener('click', e => {
+  const b = e.target.closest('.vthumb'); if (!b) return;
+  V.half = false; V.page = +b.dataset.p; show(); showBars(false);
+});
 
 function setDrawing(on) {
   V.drawing = on;
