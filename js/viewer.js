@@ -344,8 +344,11 @@ async function drawStrip() {
   stripBusy = true;
   try {
     while (stripQ.length && V.open && !viewer.classList.contains('bars-off')) {
-      const id = sid(), p = stripQ.shift(), k = `${id}|${p}`;
+      // newest requests first (where the strip is now), and skip previews that were flown past
+      const id = sid(), p = stripQ.pop(), k = `${id}|${p}`;
       if (stripThumbs.has(k)) continue;
+      const item = strip.querySelector(`.vthumb[data-p="${p}"]`);
+      if (item && !nearView(item)) { stripObs.observe(item); continue; }
       await R.whenIdle();   // the music always comes first
       if (sid() !== id) break;
       try {
@@ -357,6 +360,11 @@ async function drawStrip() {
     }
   } finally { stripBusy = false; }
 }
+function showStripCurrent() {
+  const cur = strip.querySelector('.vthumb.cur');
+  if (cur && !strip.hidden) strip.scrollLeft = cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2;
+}
+const nearView = el => { const r = el.getBoundingClientRect(), s = strip.getBoundingClientRect(); return r.right > s.left - 400 && r.left < s.right + 400; };
 function stripShown() {
   buildStrip();
   if (strip.hidden) return;
@@ -615,8 +623,14 @@ $('#vTwo').onclick = () => {
   show();
 };
 const slider = $('#vSlider');
-slider.oninput = () => { $('#vPage').textContent = `Page ${slider.value} of ${slider.max}`; };
-slider.onchange = () => { V.half = false; V.page = +slider.value; show(); };
+// The slider scrubs live: the music follows as you drag (a few times a second; pages you fly past are skipped).
+let scrubT = 0;
+const scrubTo = () => { scrubT = 0; if (+slider.value !== V.page) { V.half = false; V.page = +slider.value; show(); showStripCurrent(); } };
+slider.oninput = () => {
+  $('#vPage').textContent = `Page ${slider.value} of ${slider.max}`;
+  if (!scrubT) scrubT = setTimeout(scrubTo, 90);
+};
+slider.onchange = () => { clearTimeout(scrubT); scrubTo(); };
 $('#vSongs').onclick = async () => {
   const opts = V.ids.map((id, i) => ({ label: `${i + 1}. ${S.scores.get(id).title}`, value: i, picked: i === V.idx, sub: i === V.idx ? 'Now' : '' }));
   const i = await ui.choose(V.name || 'Songs', opts);

@@ -23,6 +23,8 @@
   the bottom bar, `#vNext`), no labels on the half-page split line.
   Page strip (Nov 30, 2026): PDFs with 3+ pages get swipeable page previews in the bottom bar (`#vStrip`, tap to jump),
   drawn lazily via `R.pageThumb` only while the menus are open and after `R.whenIdle()`.
+  Only `#stage` has touch-action: none (iPad Safari won't scroll anything under a touch-action: none ancestor, so the
+  strip would not scroll). The page slider scrubs live (music follows while dragging).
 - Apple Pencil (Nov 29, 2026): palm rejection in `viewer.js` (touches ignored while the Pencil is down and 0.6 s after;
   palm-sized touches ignored once the Pencil was used; in Draw mode only the Pencil draws after it was used, fingers
   zoom/scroll). Stamp sizes S/M/L = 0.02/0.03/0.045 of page width (`STAMP_S`), default Medium,
