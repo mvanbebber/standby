@@ -49,5 +49,7 @@
   format from github.com/inet-cologne/forscore-cleanup. Only tested with synthetic files so far.
 - Hosted on Netlify from this repo (top level, no build) at https://nosheetpro.netlify.app (project "nosheetpro",
   renamed Nov 25, 2026 from standby-stage; a different address means a separate library on the iPad). Each deploy uses Netlify credits.
+- Tests must check what's actually visible (screen pixels), not only element positions: on Nov 30, 2026 a CSS rule
+  gave the split view's transparent pen-mark layers a white background and both halves showed blank on the owner's iPad.
 - Test locally with `python3 -m http.server` and Playwright (Chromium is preinstalled), emulating
   'iPad Pro 11 landscape' and portrait.

@@ -237,6 +237,7 @@ function attachHalf(sl, ec, et, tgt) {
   const place = (c, w, h, left, top) => { c.style.cssText = `width:${w}px;height:${h}px;left:${left}px;top:${top}px`; return c; };
   const top = box('top', 0, split), bot = box('bot', split, BH - split);
   const inkT = document.createElement('canvas'), inkB = document.createElement('canvas');
+  inkT.className = inkB.className = 'ink';
   top.append(place(et.canvas, et.cssW, et.cssH, tX, tY), place(inkT, et.cssW, et.cssH, tX, tY));
   bot.append(place(ec.canvas, ec.cssW, ec.cssH, cX, cY - split), place(inkB, ec.cssW, ec.cssH, cX, cY - split));
   // The orange line can be dragged; where it sits is remembered for this page of this score.

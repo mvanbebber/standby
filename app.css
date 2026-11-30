@@ -358,4 +358,3 @@ svg .fill { fill: currentColor; }
 /* Half-page split: the paper box covers the music area; each page is placed where it sits when shown alone */
 .paper.halfp { background: transparent; }
 .paper.halfp .hw.top { box-shadow: none; }
-.paper.halfp .hw canvas { background: #fff; }
