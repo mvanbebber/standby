@@ -477,13 +477,21 @@ function startPinch() {
 function movePinch() {
   const [a, b] = [...pts.values()];
   const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  // A resting hand isn't a pinch: two fingers must clearly spread or slide first (then zoom starts from there).
+  if (!pinch.live) {
+    if (Math.abs(d - pinch.d0) < 24 && Math.hypot(mx - pinch.mx0, my - pinch.my0) < 24) return;
+    pinch.live = true;
+    Object.assign(pinch, { d0: d || 1, mx0: mx, my0: my, z0: Z.z, tx0: Z.tx, ty0: Z.ty });
+  }
   const z = Math.max(0.8, Math.min(5, pinch.z0 * d / pinch.d0));
   const cx = (pinch.mx0 - pinch.tx0) / pinch.z0, cy = (pinch.my0 - pinch.ty0) / pinch.z0;   // page point under the fingers
   Z.z = z; Z.tx = mx - cx * z; Z.ty = my - cy * z;
   if (!zraf) zraf = requestAnimationFrame(() => { zraf = 0; setZoom(Z.z, Z.tx, Z.ty); });
 }
 function endPinch() {
+  const live = pinch?.live;
   pinch = null;
+  if (!live) return;
   cancelAnimationFrame(zraf); zraf = 0;
   if (Z.z < 1.05) return resetZoom();
   clampPan(); setZoom(Z.z, Z.tx, Z.ty, true); sharpen();
@@ -493,7 +501,7 @@ function endPinch() {
 // While the Pencil touches the screen, and for 0.6 s after, finger/palm touches are ignored (a resting hand
 // can't turn the page or draw). Once the Pencil has been used, big contact areas (a palm) are ignored, and in
 // Draw mode only the Pencil draws: fingers zoom and scroll.
-let penDown = null, penUpAt = 0, penSeen = false, inkTouch = false, lastPenAt = 0;
+let penDown = null, penUpAt = 0, penSeen = !!S.settings.pencilOnly, inkTouch = false, lastPenAt = 0;
 const ignored = new Set();
 // Never a lock-up: if the Pencil's lift is missed (it happens on iPad), stop waiting 1.5 s after its last movement.
 const palmTime = () => { const t = performance.now(); return (penDown !== null && t - lastPenAt < 1500) || t - penUpAt < 600; };
@@ -513,6 +521,8 @@ stage.addEventListener('pointerdown', e => {
   if (e.pointerType === 'pen') {
     if (ink.busy() && !inkTouch) ink.finish();   // a stroke whose lift was missed: save it, start fresh
     penDown = e.pointerId; penSeen = true; lastPenAt = performance.now(); penStarts();
+    // Remember for good that this iPad has a Pencil: from now on only the Pencil draws in Draw mode (Settings to undo).
+    if (S.settings.pencilOnly === undefined) { S.settings.pencilOnly = true; saveSettings(); }
   }
   else if (e.pointerType === 'touch' && (palmTime() || isPalm(e))) { ignored.add(e.pointerId); return; }
   if (e.pointerType === 'touch') pts.set(e.pointerId, local(e));
@@ -520,7 +530,7 @@ stage.addEventListener('pointerdown', e => {
   if (pinch || swallow || pts.size > 2) return;
   if (startSplitDrag(e)) { e.preventDefault(); gesture = null; return; }
   const pencil = e.pointerType === 'pen' && S.settings.pencilDraws;
-  const fingerOnlyMoves = V.drawing && e.pointerType === 'touch' && penSeen;   // only the Pencil draws now
+  const fingerOnlyMoves = V.drawing && e.pointerType === 'touch' && (S.settings.pencilOnly ?? penSeen);   // only the Pencil draws
   if ((V.drawing || pencil) && !fingerOnlyMoves) {
     ink.toggleStampPicker(false);
     const sl = slotAt(e);

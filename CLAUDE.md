@@ -32,7 +32,10 @@
   zoom/scroll). Must never lock up (owner, Nov 30, 2026: after one Pencil stroke nothing responded): a fingertip on iPad
   Safari reports ~40-60 pt wide, so palm = over 90 pt and only within 3 s of Pencil use; a missed Pencil lift stops
   blocking after 1.5 s, the next Pencil touch saves the open stroke (`ink.finish`), a stroke only consumes its own
-  pointer's events, and lifts are also caught on window. A Pencil stroke never swipes pages. Stamp sizes S/M/L = 0.02/0.03/0.045 of page width (`STAMP_S`), default Medium,
+  pointer's events, and lifts are also caught on window. A Pencil stroke never swipes pages.
+  Once a Pencil has been used, `S.settings.pencilOnly` is saved (Settings › Only Apple Pencil draws): in Draw mode
+  fingers/palms never draw, even after restarts (owner: resting palm drew lines). Two-finger zoom/scroll needs a clear
+  24 px pinch or slide first, so a resting hand doesn't zoom. Stamp sizes S/M/L = 0.02/0.03/0.045 of page width (`STAMP_S`), default Medium,
   own setting `stampSize` (separate from pen `size`).
 - PDF engine must never leave a page blank (owner: "most crucial function"): render watchdog (page on screen: 1.5 s, then 5 s, 12 s; measured recovery from a silently killed worker ≈2.3 s; owner has only 2-3 s between tunes;
   a page drawn ahead must give way within 0.3 s) restarts the

@@ -9,7 +9,7 @@ import { writeZip, readZip } from './zip.js';
 import * as fsc from './forscore.js';
 
 // Keep in step with VERSION in sw.js (shown in Settings).
-const APP_VERSION = '2026.11.30.8';
+const APP_VERSION = '2026.11.30.9';
 const COPYRIGHT_YEAR = 2026;
 const $ = s => document.querySelector(s);
 const content = $('#content');
@@ -859,6 +859,7 @@ async function openSettings() {
     ${sw('twoUp', 'Two pages side by side', 'When the iPad is sideways.')}
     ${sw('halfTurns', 'Half-page turns', 'Each turn swaps half the page: first the top half shows what comes next while you finish the bottom, then the rest. Shows one page at a time.')}
     ${sw('pencilDraws', 'Apple Pencil writes right away', 'No need to tap Draw first. Fingers still turn pages.')}
+    ${sw('pencilOnly', 'Only Apple Pencil draws', 'In Draw mode your hand can rest on the screen: fingers and palms never draw, two fingers zoom and scroll. Turns on by itself the first time you use a Pencil.')}
     ${sw('trim', 'Trim white margins', 'The music fills the screen from edge to edge. If that would cut off the top or bottom, it shrinks just enough to fit.')}
     ${sw('night', 'Night pages', 'White pages turn dark for dim stages.')}
     <div class="sheet-section">While you play</div>
