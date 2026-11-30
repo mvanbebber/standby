@@ -293,6 +293,8 @@ export function cancel() {
 }
 export const busy = () => !!active;
 export const activeId = () => active?.id ?? null;
+// Save the stroke in progress as it is (its pointer's lift never arrived).
+export function finish() { if (active && active.tool !== 'text') up({ pointerId: active.id }); else cancel(); }
 
 // ---------- toolbar ----------
 const $ = s => document.querySelector(s);

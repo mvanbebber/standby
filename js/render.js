@@ -255,14 +255,14 @@ export async function makeThumb(bytes, width = 360, password) {
 // ---------- margin trimming ----------
 // Each page's printed area, as [left, top, right, bottom] fractions of the page, found from a small render.
 // A row or column counts as printed only with a real amount of ink on two neighboring lines, so specks and
-// scanner dust don't. Saved per score in kv "crop4:<id>", worked out in the background after import.
+// scanner dust don't. Saved per score in kv "crop5:<id>", worked out in the background after import.
 export const FULL = [0, 0, 1, 1];
 const crops = new Map();   // id -> {pages, ready, timer}
 function cropsFor(id) {
   let c = crops.get(id);
   if (!c) {
     c = { pages: {} };
-    c.ready = db.get('kv', 'crop4:' + id).then(r => { if (r) Object.assign(c.pages, r.v); }).catch(() => {});
+    c.ready = db.get('kv', 'crop5:' + id).then(r => { if (r) Object.assign(c.pages, r.v); }).catch(() => {});
     crops.set(id, c);
   }
   return c;
@@ -270,9 +270,9 @@ function cropsFor(id) {
 function saveCrops(id) {
   const c = crops.get(id);
   clearTimeout(c.timer);
-  c.timer = setTimeout(() => db.put('kv', { k: 'crop4:' + id, v: c.pages }), 500);
+  c.timer = setTimeout(() => db.put('kv', { k: 'crop5:' + id, v: c.pages }), 500);
 }
-export function forgetCrops(id) { crops.delete(id); db.del('kv', 'crop4:' + id).catch(() => {}); }
+export function forgetCrops(id) { crops.delete(id); db.del('kv', 'crop5:' + id).catch(() => {}); }
 async function cropOf(id, n, page) {
   const c = cropsFor(id); await c.ready;
   if (!c.pages[n]) { c.pages[n] = await detectCrop(page); saveCrops(id); }
@@ -296,7 +296,8 @@ export async function detectCrop(page) {
   const thr = Math.min(215, paper - 45);
   const rows = new Uint16Array(H), cols = new Uint16Array(W);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (lum[y * W + x] < thr) { rows[y]++; cols[x]++; }
-  const ink = (a, i, min) => a[i] >= min && ((a[i - 1] ?? 0) >= min || (a[i + 1] ?? 0) >= min);
+  // Ink on two neighboring lines (dust is a speck), or one long thin line (a staff line or barline: dust is never long).
+  const ink = (a, i, min) => a[i] >= min && ((a[i - 1] ?? 0) >= min || (a[i + 1] ?? 0) >= min || a[i] >= (a === rows ? W : H) * 0.2);
   const first = (a, min) => { for (let i = 0; i < a.length; i++) if (ink(a, i, min)) return i; return -1; };
   const last = (a, min) => { for (let i = a.length - 1; i >= 0; i--) if (ink(a, i, min)) return i; return -1; };
   const rowMin = 4, colMin = 4;   // dust is 1-2 px here; real ink (even small text) reaches 4 on neighboring lines

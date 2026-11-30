@@ -465,6 +465,8 @@ function sharpen() {
 // Zoomed in: one finger drags the page around; a quick tap still turns the page.
 const pts = new Map();
 let pinch = null, pan = null, swallow = false, gesture = null, zraf = 0, penTap = null;
+// A Pencil stroke (even one that started just off the page) never swipes pages; only a quick Pencil tap navigates.
+const gesture_pen = (e, dx, dy) => e.pointerType === 'pen' && Math.hypot(dx, dy) > 14;
 const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 function startPinch() {
   ink.cancel(); gesture = null; pan = null;
@@ -491,10 +493,12 @@ function endPinch() {
 // While the Pencil touches the screen, and for 0.6 s after, finger/palm touches are ignored (a resting hand
 // can't turn the page or draw). Once the Pencil has been used, big contact areas (a palm) are ignored, and in
 // Draw mode only the Pencil draws: fingers zoom and scroll.
-let penDown = null, penUpAt = 0, penSeen = false, inkTouch = false;
+let penDown = null, penUpAt = 0, penSeen = false, inkTouch = false, lastPenAt = 0;
 const ignored = new Set();
-const palmTime = () => penDown !== null || performance.now() - penUpAt < 600;
-const isPalm = e => penSeen && (e.width > 44 || e.height > 44);
+// Never a lock-up: if the Pencil's lift is missed (it happens on iPad), stop waiting 1.5 s after its last movement.
+const palmTime = () => { const t = performance.now(); return (penDown !== null && t - lastPenAt < 1500) || t - penUpAt < 600; };
+// A fingertip on iPad Safari reports ~40-60 points wide; only a real palm (over 90) right after Pencil use is ignored.
+const isPalm = e => penSeen && performance.now() - lastPenAt < 3000 && (e.width > 90 || e.height > 90);
 function penStarts() {
   // a hand that landed just before the Pencil: drop whatever it started
   if (inkTouch && ink.busy()) ink.cancel();
@@ -506,7 +510,10 @@ function penStarts() {
 
 stage.addEventListener('pointerdown', e => {
   if (!V.open || e.target.closest?.('.retry')) return;
-  if (e.pointerType === 'pen') { penDown = e.pointerId; penSeen = true; penStarts(); }
+  if (e.pointerType === 'pen') {
+    if (ink.busy() && !inkTouch) ink.finish();   // a stroke whose lift was missed: save it, start fresh
+    penDown = e.pointerId; penSeen = true; lastPenAt = performance.now(); penStarts();
+  }
   else if (e.pointerType === 'touch' && (palmTime() || isPalm(e))) { ignored.add(e.pointerId); return; }
   if (e.pointerType === 'touch') pts.set(e.pointerId, local(e));
   if (e.pointerType === 'touch' && pts.size === 2) { startPinch(); return; }
@@ -530,13 +537,14 @@ stage.addEventListener('pointerdown', e => {
     gesture = null; return;
   }
   if (!e.isPrimary) { gesture = null; return; }
-  gesture = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now() };
+  gesture = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), pen: e.pointerType === 'pen' };
   pan = Z.z > 1.001 ? { id: e.pointerId, x0: e.clientX, y0: e.clientY, tx0: Z.tx, ty0: Z.ty, moved: false } : null;
 });
 stage.addEventListener('pointermove', e => {
   if (pts.has(e.pointerId)) pts.set(e.pointerId, local(e));
   if (pinch && pts.size >= 2) { movePinch(); return; }
-  if (ink.busy()) { ink.move(e); return; }
+  if (e.pointerType === 'pen') lastPenAt = performance.now();
+  if (ink.busy() && ink.activeId() === e.pointerId) { ink.move(e); return; }
   if (pan && e.pointerId === pan.id) {
     const dx = e.clientX - pan.x0, dy = e.clientY - pan.y0;
     if (Math.hypot(dx, dy) > 8) pan.moved = true;
@@ -560,11 +568,12 @@ stage.addEventListener('pointerup', e => {
       ink.cancel(); gesture = { x: t.x, y: t.y, id: e.pointerId };
     }
   }
-  if (ink.busy()) { ink.up(e); return; }
+  if (ink.busy() && ink.activeId() === e.pointerId) { ink.up(e); return; }   // any other pointer is never blocked by a stroke
   if (splitDrag) return;
   if (pan && e.pointerId === pan.id && !gesture) { pan = null; return; }
   if (!gesture || e.pointerId !== gesture.id) return;
   const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y; gesture = null;
+  if (gesture_pen(e, dx, dy)) return;
   if (pan) { const moved = pan.moved; pan = null; if (moved) return; }
   else if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) return dx < 0 ? next() : prev();
   if (Math.hypot(dx, dy) > 14) return;
@@ -573,6 +582,12 @@ stage.addEventListener('pointerup', e => {
   const back = S.settings.backZone === 'half' ? 0.5 : 0.33;
   if (p.x < W * back) prev(); else next();
 });
+// The Pencil lifted somewhere other than the music (over a menu bar, off the edge): still end its stroke.
+window.addEventListener('pointerup', e => {
+  if (e.pointerId === penDown) { penDown = null; penUpAt = performance.now(); }
+  if (ink.activeId() === e.pointerId) ink.up(e);
+});
+stage.addEventListener('lostpointercapture', e => { if (ink.activeId() === e.pointerId) ink.up(e); });
 stage.addEventListener('pointercancel', e => {
   if (lift(e)) return;
   if (ink.activeId() === e.pointerId) ink.cancel();   // a cancelled palm touch never cancels the Pencil's stroke
