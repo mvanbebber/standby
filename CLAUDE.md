@@ -19,6 +19,8 @@
 - Reader menus (Nov 29, 2026): the top/bottom bars stay hidden until a tap on the top of the page (no Menu pill, not
   shown on open); Draw toolbar is at the TOP (wraps to two rows on narrow screens, Undo/Redo in it); Done hides all menus.
   Half-page turns stay within one PDF (the last page turns to the next song whole).
+  In the split view each page is placed exactly where it sits when shown alone (`attachHalf`), so nothing moves when
+  the turn completes (owner, Nov 30, 2026).
   Nothing may cover the music unless the owner opened a menu or Draw (Nov 29, 2026): no "Next:" badge (next song is in
   the bottom bar, `#vNext`), no labels on the half-page split line.
   Page strip (Nov 30, 2026): PDFs with 3+ pages get swipeable page previews in the bottom bar (`#vStrip`, tap to jump),

@@ -104,7 +104,7 @@ function makeSlot() {
 
 function attach(slot, e, id, page) {
   e.canvas.style.cssText = '';
-  slot.half = null; slot.hi = false;
+  slot.half = null; slot.hi = false; slot.paper.classList.remove('halfp');
   slot.sid = id; slot.page = page; slot.w = e.cssW; slot.h = e.cssH; slot.key = e.key; slot.crop = e.crop;
   slot.paper.style.width = e.cssW + 'px'; slot.paper.style.height = e.cssH + 'px';
   slot.paper.replaceChildren(e.canvas, slot.ink);
@@ -112,7 +112,7 @@ function attach(slot, e, id, page) {
 }
 function placeholder(slot, g, id, page) {
   const w = Math.round(Math.min(g.bw, g.bh * 0.773)), h = Math.round(w / 0.773);
-  slot.sid = id; slot.page = page; slot.w = 0; slot.key = '';
+  slot.sid = id; slot.page = page; slot.w = 0; slot.key = ''; slot.paper.classList.remove('halfp');
   slot.paper.style.width = w + 'px'; slot.paper.style.height = h + 'px';
   slot.paper.innerHTML = '<div class="spin"></div>';
   setTimeout(() => { const sp = slot.paper.querySelector('.spin'); if (sp) sp.textContent = 'Loading…'; }, 250);
@@ -218,38 +218,45 @@ function showHalf(gen, g, d, tgt) {
   }
   updateChrome([V.page], tgt);
 }
+// Each page sits exactly where it sits when shown on its own (pages can differ in size and trimming), so
+// nothing moves when the turn completes: top = the next page in its own full-page spot, cut off at the line;
+// bottom = this page in its own spot. The split is stored as a fraction of this page's height.
 function attachHalf(sl, ec, et, tgt) {
-  const id = sid(), W = ec.cssW, H = ec.cssH;
+  const id = sid();
+  const BW = sl.el.clientWidth, BH = sl.el.clientHeight;            // the whole music area
+  const cX = Math.round((BW - ec.cssW) / 2), cY = Math.round((BH - ec.cssH) / 2);   // this page, shown alone
+  const tX = Math.round((BW - et.cssW) / 2), tY = Math.round((BH - et.cssH) / 2);   // next page, shown alone
   const sc = score(), page = V.page;
-  let split = Math.round(H * (sc.splits?.[page] ?? 0.5));
+  const lo = cY + ec.cssH * 0.1, hi = cY + ec.cssH * 0.9;
+  let split = Math.round(cY + ec.cssH * (sc.splits?.[page] ?? 0.5));
   sl.sid = null; sl.page = 0; sl.w = 0; sl.key = 'half';   // no drawing on a split page
   sl.half = null;
-  sl.paper.style.width = W + 'px'; sl.paper.style.height = H + 'px';
-  const box = (cls, h) => { const b = document.createElement('div'); b.className = 'hw ' + cls; b.style.height = h + 'px'; return b; };
+  sl.paper.classList.add('halfp');
+  sl.paper.style.width = BW + 'px'; sl.paper.style.height = BH + 'px';
+  const box = (cls, top, h) => { const b = document.createElement('div'); b.className = 'hw ' + cls; b.style.top = top + 'px'; b.style.height = h + 'px'; return b; };
   const place = (c, w, h, left, top) => { c.style.cssText = `width:${w}px;height:${h}px;left:${left}px;top:${top}px`; return c; };
-  const top = box('top', split), bot = box('bot', H - split);
-  const tl = Math.round((W - et.cssW) / 2);
+  const top = box('top', 0, split), bot = box('bot', split, BH - split);
   const inkT = document.createElement('canvas'), inkB = document.createElement('canvas');
-  top.append(place(et.canvas, et.cssW, et.cssH, tl, 0), place(inkT, et.cssW, et.cssH, tl, 0));
-  bot.append(place(ec.canvas, W, H, 0, -split), place(inkB, W, H, 0, -split));
+  top.append(place(et.canvas, et.cssW, et.cssH, tX, tY), place(inkT, et.cssW, et.cssH, tX, tY));
+  bot.append(place(ec.canvas, ec.cssW, ec.cssH, cX, cY - split), place(inkB, ec.cssW, ec.cssH, cX, cY - split));
   // The orange line can be dragged; where it sits is remembered for this page of this score.
   const handle = document.createElement('div');
   handle.className = 'hsplit'; handle.style.top = split + 'px';
   const setSplit = y => {
-    split = Math.round(Math.max(H * 0.12, Math.min(H * 0.88, y)));
-    top.style.height = split + 'px'; bot.style.height = (H - split) + 'px';
-    ec.canvas.style.top = inkB.style.top = -split + 'px';
+    split = Math.round(Math.max(lo, Math.min(hi, y)));
+    top.style.height = split + 'px'; bot.style.top = split + 'px'; bot.style.height = (BH - split) + 'px';
+    ec.canvas.style.top = inkB.style.top = (cY - split) + 'px';
     handle.style.top = split + 'px';
   };
   sl.half = {
     lineY: () => sl.paper.getBoundingClientRect().top + split * Z.z,
     drag: clientY => setSplit((clientY - sl.paper.getBoundingClientRect().top) / Z.z),
     on: v => handle.classList.toggle('drag', v),
-    save: () => { (sc.splits ||= {})[page] = Math.round(split / H * 1000) / 1000; db.put('scores', sc); },
+    save: () => { (sc.splits ||= {})[page] = Math.round((split - cY) / ec.cssH * 1000) / 1000; db.put('scores', sc); },
   };
   sl.paper.replaceChildren(top, bot, handle);
   ink.loadMarks(tgt.id).then(() => ink.drawInk(inkT, tgt.id, tgt.p, et.cssW, et.cssH, et.crop));
-  ink.drawInk(inkB, id, V.page, W, H, ec.crop);
+  ink.drawInk(inkB, id, V.page, ec.cssW, ec.cssH, ec.crop);
 }
 
 function refreshInk() { for (const sl of V.slots) if (sl.w) ink.drawInk(sl.ink, sl.sid, sl.page, sl.w, sl.h, sl.crop); }
