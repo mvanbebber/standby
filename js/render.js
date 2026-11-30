@@ -28,11 +28,18 @@ const YIELD_GRACE = 300;
 // (iOS can kill it under memory pressure), it is thrown away with every open document, a new one starts,
 // and the page is tried again.
 let worker = null, epoch = 0;
-const opts = data => ({
-  data, worker: (worker ||= new pdfjs.PDFWorker()),
+const opts = (data, password) => ({
+  data, ...(password ? { password } : {}), worker: (worker ||= new pdfjs.PDFWorker()),
   standardFontDataUrl: BASE + 'standard_fonts/', isEvalSupported: false,
 });
-export async function openBytes(bytes) { return pdfjs.getDocument(opts(bytes)).promise; }
+export async function openBytes(bytes, password) { return pdfjs.getDocument(opts(bytes, password)).promise; }
+// Why a PDF can't be opened: 'password' (locked), 'invalid' (not a PDF / damaged / missing), or 'other'.
+export function errorKind(err) {
+  const n = err?.name || '';
+  if (n === 'PasswordException') return 'password';
+  if (/InvalidPDF|MissingPDF|FormatError/.test(n) || /PDF missing|Invalid PDF/i.test(err?.message || '')) return 'invalid';
+  return 'other';
+}
 
 export function restartEngine(reason) {
   console.warn('PDF engine restart:', reason);
@@ -50,7 +57,8 @@ export function getDoc(id) {
   p = (async () => {
     const f = await db.get('files', id);
     if (!f) throw new Error('PDF missing');
-    return openBytes(new Uint8Array(await f.blob.arrayBuffer()));
+    const s = await db.get('scores', id);
+    return openBytes(new Uint8Array(await f.blob.arrayBuffer()), s?.password);
   })();
   p.catch(() => { if (docs.get(id) === p) docs.delete(id); });
   docs.set(id, p);
@@ -212,8 +220,8 @@ export function whenIdle() {
 
 // First-page thumbnail as a JPEG, plus the page count. Opens its own copy of the document
 // so it never pushes the scores you are reading out of the cache.
-export async function makeThumb(bytes, width = 360) {
-  const doc = await openBytes(bytes);
+export async function makeThumb(bytes, width = 360, password) {
+  const doc = await openBytes(bytes, password);
   try {
     const page = await doc.getPage(1);
     const v1 = page.getViewport({ scale: 1 });
@@ -310,9 +318,9 @@ function viewRect(c, v1, bw, bh) {
 }
 
 // Work out every page's crop ahead of time, only while nothing else is rendering.
-export async function precomputeCrops(id, bytes) {
+export async function precomputeCrops(id, bytes, password) {
   const c = cropsFor(id); await c.ready;
-  const doc = await openBytes(bytes);
+  const doc = await openBytes(bytes, password);
   try {
     let changed = false;
     for (let n = 1; n <= doc.numPages; n++) {

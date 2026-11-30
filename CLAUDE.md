@@ -30,6 +30,9 @@
   PDF.js worker and retries (`restartEngine`), pixel budget for cached canvases, `flushPages()` when the app returns
   from the background, auto retry then a "Tap to try again" button, and thumbnails/margin work only run while the
   reader is closed. Test with t14-style stress: engine killed mid-render and 150 rapid turns.
+- Adding music (Nov 30, 2026): PDFs via Add PDFs; photos (JPG/PNG/HEIC) via the Photos button become PDFs in
+  `imagesToPdf()` (several picked together: one multi-page score or separate scores). Password-protected PDFs ask once
+  (`unlock()`, password kept in the score record on the device); damaged files show why (`R.errorKind`) instead of retrying.
 - Data lives in IndexedDB (`js/db.js`): scores, files, thumbs, marks, setlists, libraries (one per band), kv.
   Old `folders` are migrated into libraries on load (`js/store.js`).
 - Owner's choices (Nov 24, 2026): libraries replace folders (one per band); half-page turns yes; no bookmarks

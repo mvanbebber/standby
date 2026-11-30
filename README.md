@@ -4,7 +4,7 @@ A fast, offline PDF music reader for iPad (also works on computers and phones).
 The app was called StandBy, then Holy Sheet!; the repository, IndexedDB name and cache names still say standby.
 
 ## What it does
-- **Library**: add PDFs once (pick several in Files, or drag them in) and they're ready. No second import step.
+- **Library**: add PDFs (or photos of charts: JPG, PNG, HEIC) once (pick several in Files, or drag them in) and they're ready. No second import step.
   Adding while a setlist is open puts the new music straight into it.
 - **Libraries**: one per band. The library switcher at the top left picks which band's music and setlists you see.
   A score can be moved or copied to another library (copies keep their own marks).

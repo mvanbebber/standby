@@ -337,3 +337,6 @@ svg .fill { fill: currentColor; }
 #vNext { font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
 #vNext:empty { display: none; }
 #vNext:not(:empty) ~ #vHint { display: none; }
+
+.paper .retry small { display: block; margin-top: 8px; font-size: 14px; color: #666; max-width: 80%; margin-inline: auto; }
+#headActions #addPhotos span { font-weight: 600; }

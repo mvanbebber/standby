@@ -9,7 +9,7 @@ import { writeZip, readZip } from './zip.js';
 import * as fsc from './forscore.js';
 
 // Keep in step with VERSION in sw.js (shown in Settings).
-const APP_VERSION = '2026.11.29.7';
+const APP_VERSION = '2026.11.30';
 const COPYRIGHT_YEAR = 2026;
 const $ = s => document.querySelector(s);
 const content = $('#content');
@@ -85,8 +85,9 @@ function renderMain() {
   list = list.filter(s => matches(s, query));
   $('#viewTitle').textContent = title;
   $('#viewSub').textContent = sub;
-  head.innerHTML = `<button class="btn accent" id="addBtn">${icon('i-plus')}<span>Add PDFs</span></button>`;
+  head.innerHTML = `<button class="btn ghost" id="addPhotos">${icon('i-plus')}<span>Photos</span></button><button class="btn accent" id="addBtn">${icon('i-plus')}<span>Add PDFs</span></button>`;
   $('#addBtn').onclick = pickFiles;
+  $('#addPhotos').onclick = pickPhotos;
 
   if (!libScores().length) {
     content.innerHTML = `<div class="empty"><h2>${S.scores.size ? `Add music to “${esc(curLib().name)}”` : 'Add your sheet music'}</h2>
@@ -109,7 +110,7 @@ function renderMain() {
 function cardHtml(s) {
   const t = thumbs.get(s.id);
   return `<div class="card${selected.has(s.id) ? ' sel' : ''}" data-id="${s.id}" role="button" tabindex="0">
-    <div class="thumb">${t ? `<img src="${t}" alt="" loading="lazy">` : `<div class="ph">${s.broken ? 'Can’t read PDF' : 'Preparing…'}</div>`}
+    <div class="thumb">${t ? `<img src="${t}" alt="" loading="lazy">` : `<div class="ph">${s.broken === 'password' ? '🔒 Tap to unlock' : s.broken ? 'Can’t read this file' : 'Preparing…'}</div>`}
       ${s.pageCount ? `<span class="pg">${plural(s.pageCount, 'page')}</span>` : ''}
       <span class="chk">${icon('i-check')}</span>
       <button class="more" aria-label="Options">${icon('i-more')}</button></div>
@@ -122,8 +123,36 @@ content.addEventListener('click', e => {
   if (e.target.closest('.more')) { scoreMenu(id); return; }
   openScore(id);
 });
-function openScore(id) {
-  openViewer({ ids: [id], onClose: () => {} });
+async function openScore(id) {
+  const s = S.scores.get(id);
+  if (s?.broken === 'password' && !(await unlock(id))) return;
+  if (s?.broken === 'invalid') return brokenFile(id);
+  openViewer({ ids: [id], onClose: () => {}, askPassword: unlock });
+}
+// Password-protected PDFs: ask once, check it, remember it on this device.
+async function unlock(id) {
+  const s = S.scores.get(id); if (!s) return false;
+  for (let tries = 0; tries < 3; tries++) {
+    const pw = await ui.ask(tries ? 'Wrong password. Try again' : `“${s.title}” is password-protected`, '', 'PDF password', 'Unlock');
+    if (!pw) return false;
+    try {
+      const f = await db.get('files', id);
+      const doc = await R.openBytes(new Uint8Array(await f.blob.arrayBuffer()), pw); doc.destroy();
+      s.password = pw; delete s.broken; await db.put('scores', s);
+      R.forgetDoc(id); queueThumb(id); render();
+      return true;
+    } catch (err) { if (R.errorKind(err) !== 'password') { ui.toast('That PDF can’t be opened'); return false; } }
+  }
+  return false;
+}
+async function brokenFile(id) {
+  const s = S.scores.get(id);
+  const v = await ui.choose(`“${s.title}” can’t be opened`, [
+    { label: 'Try again', value: 'retry', icon: 'i-undo' },
+    { label: 'Delete it', value: 'delete', icon: 'i-trash', danger: true },
+  ], '<p>The file may be damaged, or it isn’t really a PDF. Try exporting or downloading the PDF again, then add it again.</p>');
+  if (v === 'retry') { delete s.broken; await db.put('scores', s); R.forgetDoc(id); queueThumb(id); render(); }
+  if (v === 'delete') deleteScores([id]);
 }
 
 $('#search').addEventListener('input', e => { query = e.target.value.trim(); renderMain(); });
@@ -372,7 +401,7 @@ content.addEventListener('click', async e => {
   }
 });
 function playSetlist(sl, i) {
-  openViewer({ ids: sl.items, idx: i, name: sl.name, onClose: () => {} });
+  openViewer({ ids: sl.items, idx: i, name: sl.name, onClose: () => {}, askPassword: unlock });
 }
 
 // Drag to reorder: works with finger, Pencil and mouse. Rows slide out of the way as you drag.
@@ -486,27 +515,83 @@ async function setlistMenu(id) {
 
 // ---------- importing ----------
 function pickFiles() { const i = $('#fileInput'); i.value = ''; i.click(); }
+function pickPhotos() { const i = $('#photoInput'); i.value = ''; i.click(); }
 $('#fileInput').addEventListener('change', e => importFiles([...e.target.files]));
+$('#photoInput').addEventListener('change', e => importFiles([...e.target.files]));
+const isImage = f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name);
+
+// Photos of music (JPG, PNG, HEIC...) become a PDF: one page per photo, white paper behind it.
+async function imagesToPdf(files) {
+  const pages = [];
+  for (const f of files) {
+    const bm = await createImageBitmap(f);
+    const sc = Math.min(1, 2400 / Math.max(bm.width, bm.height));
+    const w = Math.round(bm.width * sc), h = Math.round(bm.height * sc);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(bm, 0, 0, w, h); bm.close?.();
+    const jpg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88))).arrayBuffer());
+    c.width = c.height = 0;
+    pages.push({ w, h, jpg });
+  }
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const push = v => { const b = typeof v === 'string' ? enc.encode(v) : v; parts.push(b); len += b.length; };
+  push('%PDF-1.4\n');
+  offs[1] = len; push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  offs[2] = len; push(`2 0 obj\n<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${pages.length} >>\nendobj\n`);
+  pages.forEach((pg, i) => {
+    const pn = 3 + i * 3, im = pn + 1, ct = pn + 2, W = 612, H = Math.round(612 * pg.h / pg.w * 100) / 100;
+    const cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    offs[pn] = len; push(`${pn} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${ct} 0 R >>\nendobj\n`);
+    offs[im] = len; push(`${im} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpg.length} >>\nstream\n`);
+    push(pg.jpg); push('\nendstream\nendobj\n');
+    offs[ct] = len; push(`${ct} 0 obj\n<< /Length ${cs.length} >>\nstream\n${cs}\nendstream\nendobj\n`);
+  });
+  const n = 2 + pages.length * 3, xref = len;
+  push(`xref\n0 ${n + 1}\n0000000000 65535 f \n` + offs.slice(1).map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join(''));
+  push(`trailer\n<< /Size ${n + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+async function photosToFiles(images) {
+  let together = images.length === 1;
+  if (images.length > 1) {
+    const v = await ui.choose(`Add ${images.length} photos as…`, [
+      { label: `One score with ${images.length} pages`, value: 'one', icon: 'i-pages', sub: 'in the order you picked them' },
+      { label: `${images.length} separate scores`, value: 'many', icon: 'i-grid' },
+    ]);
+    if (!v) return [];
+    together = v === 'one';
+  }
+  const base = f => f.name.replace(/\.[^.]+$/, '') || 'Photo';
+  const out = [];
+  try {
+    if (together) out.push(new File([await imagesToPdf(images)], base(images[0]) + '.pdf', { type: 'application/pdf' }));
+    else for (const f of images) out.push(new File([await imagesToPdf([f])], base(f) + '.pdf', { type: 'application/pdf' }));
+  } catch (err) { console.error(err); ui.toast('This device can’t read that photo format. Try JPG or PNG.', 4000); }
+  return out;
+}
 
 const isForScore = f => /\.(4sb|4ss|4sc)$/i.test(f.name);
 async function importFiles(files) {
   const zips = files.filter(f => /\.zip$/i.test(f.name) || f.type === 'application/zip');
   const fsFiles = files.filter(f => isForScore(f) || /\.xml$/i.test(f.name));
-  const pdfs = files.filter(f => !zips.includes(f) && !fsFiles.includes(f));
+  const images = files.filter(f => !zips.includes(f) && !fsFiles.includes(f) && isImage(f));
+  const pdfs = files.filter(f => !zips.includes(f) && !fsFiles.includes(f) && !images.includes(f));
   if (zips.length) await restoreBackup(zips[0]);
   for (const f of fsFiles) await importForScore(f);
+  if (images.length) pdfs.push(...await photosToFiles(images));
   if (!pdfs.length) return;
   ui.toast(`Adding ${plural(pdfs.length, 'PDF')}…`, 10000);
   const libraryId = curLib().id;
   const sl = view.type === 'setlist' ? setlistOf(view.id) : null;
-  const added = [], skipped = [];
+  const added = [], dupes = [], notPdf = [];
   for (const f of pdfs) {
     try {
       const buf = await f.arrayBuffer();
       const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
-      if (!head.includes('%PDF')) { skipped.push(f.name); continue; }
+      if (!head.includes('%PDF')) { notPdf.push(f.name); continue; }
       const dup = libScores().find(s => s.fileName === f.name && s.size === f.size);
-      if (dup) { skipped.push(f.name); if (sl && !sl.items.includes(dup.id)) sl.items.push(dup.id); continue; }
+      if (dup) { dupes.push(f.name); if (sl && !sl.items.includes(dup.id)) sl.items.push(dup.id); continue; }
       const s = { id: uid(), title: cleanTitle(f.name), composer: '', libraryId, pageCount: 0, addedAt: Date.now() + added.length, fileName: f.name, size: f.size };
       await db.put('files', { id: s.id, blob: new Blob([buf], { type: 'application/pdf' }) });
       await db.put('scores', s);
@@ -514,14 +599,16 @@ async function importFiles(files) {
       added.push(s.id);
       if (sl) sl.items.push(s.id);
       queueThumb(s.id);
-    } catch (err) { console.error(err); skipped.push(f.name); }
+    } catch (err) { console.error(err); notPdf.push(f.name); }
   }
   if (sl) await db.put('setlists', sl);
   navigator.storage?.persist?.().catch(() => {});
   render();
   const where = sl ? ` to “${sl.name}”` : S.libraries.length > 1 ? ` to “${curLib().name}”` : '';
-  ui.toast(added.length ? `Added ${plural(added.length, 'score')}${where}${skipped.length ? ` · skipped ${skipped.length} (already here or not a PDF)` : ''}`
-    : `Nothing added: ${skipped.length > 1 ? 'those files are' : 'that file is'} already here or not a PDF`, 3500);
+  const why = [];
+  if (dupes.length) why.push(dupes.length === 1 ? `“${cleanTitle(dupes[0])}” is already here` : `${dupes.length} already here`);
+  if (notPdf.length) why.push(notPdf.length === 1 ? `“${notPdf[0]}” isn’t a PDF or photo` : `${notPdf.length} files aren’t PDFs or photos`);
+  ui.toast((added.length ? `Added ${plural(added.length, 'score')}${where}` : 'Nothing added') + (why.length ? ` · ${why.join(' · ')}` : ''), why.length ? 5000 : 3000);
 }
 
 // ---------- forScore ----------
@@ -709,11 +796,12 @@ async function runThumbs() {
     await R.whenIdle();
     try {
       const f = await db.get('files', id);
-      const { blob, pages } = await R.makeThumb(new Uint8Array(await f.blob.arrayBuffer()));
+      const { blob, pages } = await R.makeThumb(new Uint8Array(await f.blob.arrayBuffer()), 360, s.password);
       await db.put('thumbs', { id, blob });
       thumbs.set(id, URL.createObjectURL(blob));
       if (s.pageCount !== pages) { s.pageCount = pages; await db.put('scores', s); }
-    } catch (err) { console.warn('thumb failed', id, err); s.broken = true; }
+      if (s.broken) { delete s.broken; await db.put('scores', s); }
+    } catch (err) { console.warn('thumb failed', id, err); s.broken = R.errorKind(err); await db.put('scores', s); }
     const card = content.querySelector(`.card[data-id="${id}"]`);
     if (card) card.outerHTML = cardHtml(s);
     else if (view.type === 'setlist') renderSetlist();
@@ -736,7 +824,8 @@ async function runCrops() {
       if (await R.hasAllCrops(id, s.pageCount)) continue;
       await R.whenIdle();
       const f = await db.get('files', id);
-      await R.precomputeCrops(id, new Uint8Array(await f.blob.arrayBuffer()));
+      if (s.broken) continue;
+      await R.precomputeCrops(id, new Uint8Array(await f.blob.arrayBuffer()), s.password);
     } catch (err) { console.warn('margins failed', id, err); }
   }
   cropping = false;

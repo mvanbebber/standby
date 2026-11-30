@@ -31,7 +31,8 @@ function halfTarget() {   // half-page turns stay inside one PDF; the last page 
 }
 
 // ---------- open / close ----------
-export function openViewer({ ids, idx = 0, page = 1, name = '', onClose }) {
+export function openViewer({ ids, idx = 0, page = 1, name = '', onClose, askPassword }) {
+  V.askPassword = askPassword;
   V.ids = ids.filter(id => S.scores.has(id));
   if (!V.ids.length) return;
   Object.assign(V, { half: false, open: true, idx: Math.min(idx, V.ids.length - 1), page, name, onClose });
@@ -85,7 +86,7 @@ async function loadScore() {
   ink.loadMarks(id).then(() => { if (sid() === id) refreshInk(); });
   show();
   if (!s.pageCount) {
-    try { const d = await R.getDoc(id); s.pageCount = d.numPages; if (sid() === id) show(); } catch { ui.toast('Could not open this PDF'); }
+    try { const d = await R.getDoc(id); s.pageCount = d.numPages; if (sid() === id) show(); } catch {}   // the page itself explains what's wrong
   }
   // Have the next song's marks ready too.
   if (V.ids[V.idx + 1]) { ink.loadMarks(V.ids[V.idx + 1]); R.getDoc(V.ids[V.idx + 1]).catch(() => {}); }   // open the next song now
@@ -124,8 +125,21 @@ function placeholder(slot, g, id, page) {
 // A page that couldn't be drawn: start the engine fresh and try once more by itself; if that fails too,
 // show a big Tap to try again (never a silent blank page).
 let autoRetryKey = '';
-function failed(slot, gen) {
+function failed(slot, gen, err) {
   if (gen !== V.gen || !V.open) return;
+  const kind = R.errorKind(err), id = sid();
+  if (kind === 'password') {
+    slot.paper.innerHTML = '<button class="retry">This PDF is password-protected.<br><b>Tap to enter the password</b></button>';
+    slot.paper.querySelector('.retry').addEventListener('pointerdown', async e => {
+      e.stopPropagation(); e.preventDefault();
+      if (await V.askPassword?.(id)) { R.forgetDoc(id); show(); }
+    });
+    return;
+  }
+  if (kind === 'invalid') {
+    slot.paper.innerHTML = '<div class="retry">This file can’t be opened as a PDF.<br><small>It may be damaged. Export or download it again, then add it again.</small></div>';
+    return;
+  }
   const key = `${sid()}|${V.page}|${V.half}`;
   if (autoRetryKey !== key) { autoRetryKey = key; R.restartEngine('page failed'); setTimeout(() => { if (V.open) show(); }, 200); return; }
   slot.paper.innerHTML = '<button class="retry">Couldn’t draw this page.<br><b>Tap to try again</b></button>';
@@ -175,7 +189,7 @@ function show() {
     const pr = proms[k++];
     const sl = V.slots[i];
     if (sl.key === R.keyOf(id, p, g.bw, g.bh, d)) return;
-    pr.then(e => { if (gen === V.gen && V.open) attach(sl, e, id, p); }).catch(err => { if (err?.message !== 'dropped') failed(sl, gen); });
+    pr.then(e => { if (gen === V.gen && V.open) attach(sl, e, id, p); }).catch(err => { if (err?.message !== 'dropped') failed(sl, gen, err); });
   });
   updateChrome(pages.filter(Boolean));
 }
@@ -199,7 +213,7 @@ function showHalf(gen, g, d, tgt) {
   const proms = R.want(req, [kc, kt]);
   if (!(ec && et)) {
     placeholder(sl, g, id, V.page);
-    Promise.all([proms[0], proms[1]]).then(([a, b]) => { if (gen === V.gen && V.open && V.half) attachHalf(sl, a, b, tgt); }).catch(err => { if (err?.message !== 'dropped') failed(sl, gen); });
+    Promise.all([proms[0], proms[1]]).then(([a, b]) => { if (gen === V.gen && V.open && V.half) attachHalf(sl, a, b, tgt); }).catch(err => { if (err?.message !== 'dropped') failed(sl, gen, err); });
   }
   updateChrome([V.page], tgt);
 }
