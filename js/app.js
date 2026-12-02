@@ -7,9 +7,10 @@ import * as ui from './ui.js';
 import { openViewer, isOpen as isViewerOpen } from './viewer.js';
 import { writeZip, readZip } from './zip.js';
 import * as fsc from './forscore.js';
+import { keepAwake } from './awake.js';
 
 // Keep in step with VERSION in sw.js (shown in Settings).
-const APP_VERSION = '2026.11.30.9';
+const APP_VERSION = '2026.12.02';
 const COPYRIGHT_YEAR = 2026;
 const $ = s => document.querySelector(s);
 const content = $('#content');
@@ -862,6 +863,10 @@ async function openSettings() {
     ${sw('pencilOnly', 'Only Apple Pencil draws', 'In Draw mode your hand can rest on the screen: fingers and palms never draw, two fingers zoom and scroll. Turns on by itself the first time you use a Pencil.')}
     ${sw('trim', 'Trim white margins', 'The music fills the screen from edge to edge. If that would cut off the top or bottom, it shrinks just enough to fit.')}
     ${sw('night', 'Night pages', 'White pages turn dark for dim stages.')}
+    <div class="sheet-section">Screen stays on</div>
+    <p style="margin-top:6px;font-size:14px">The screen never locks while No Sheet! is open. If it still goes dark, <b>Low Power Mode</b> is probably on
+    (yellow battery icon): it makes the iPad lock after 30 seconds whatever your settings say. Turn it off in Control Center or Settings › Battery before a gig.
+    If iPadOS ever closes the app, open it again: you'll be back on the same song and page.</p>
     <div class="sheet-section">While you play</div>
     <p style="margin-top:6px;font-size:14px">Nothing covers the music. <b>Tap the top of the page</b> for the menu (Library, Songs, Draw, next song).
     Tap the right side to go forward, the left side to go back. <b>Pinch</b> to zoom; drag to look around; turning the page goes back to normal size.
@@ -1012,4 +1017,12 @@ function applyTheme() {
   render();
   for (const id of S.scores.keys()) if (!have.has(id)) queueThumb(id); else queueCrops(id);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) setupUpdates();
+  keepAwake();
+  // iPadOS sometimes closes a home-screen app in the background: open the same song, page and setlist again.
+  try {
+    const r = JSON.parse(localStorage.getItem('ns-resume') || 'null');
+    if (r && Date.now() - r.at < 12 * 3600e3 && r.ids?.some(id => S.scores.has(id))) {
+      openViewer({ ids: r.ids, idx: r.idx, page: r.page, name: r.name, onClose: () => {}, askPassword: unlock });
+    }
+  } catch {}
 })();

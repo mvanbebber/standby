@@ -48,6 +48,7 @@ export function openViewer({ ids, idx = 0, page = 1, name = '', onClose, askPass
 export function closeViewer(fromHistory) {
   if (!V.open) return;
   V.open = false;
+  try { localStorage.removeItem('ns-resume'); } catch {}   // closed on purpose: don't reopen next time
   ink.cancel();
   setDrawing(false);
   viewer.hidden = true;
@@ -153,6 +154,7 @@ function show() {
   const g = geom(), s = score(), id = sid(), d = dpr();
   const n = s.pageCount || 1;
   V.page = Math.max(1, Math.min(V.page, n));
+  try { localStorage.setItem('ns-resume', JSON.stringify({ ids: V.ids, idx: V.idx, page: V.page, name: V.name, at: Date.now() })); } catch {}
   const zk = `${id}|${V.page}|${V.half}|${g.two}`;   // a new page (or layout) starts unzoomed
   if (zk !== Z.key) { Z.key = zk; if (Z.z !== 1) setZoom(1, 0, 0); }
   if (V.half) { const t = halfOn() && halfTarget(); if (t) return showHalf(gen, g, d, t); V.half = false; }

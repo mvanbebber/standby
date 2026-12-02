@@ -47,6 +47,10 @@
   (`unlock()`, password kept in the score record on the device); damaged files show why (`R.errorKind`) instead of retrying.
   Folder button (`#folderInput`, webkitdirectory): every PDF in a folder and its subfolders; re-adding a folder adds only
   new ones. A web app can't search the whole iPad (Apple only allows files the user picks).
+- Screen never locks while the app is open (owner, Dec 2, 2026): `js/awake.js` (Wake Lock, re-requested whenever
+  released, plus a silent looping `nosleep.mp4` started on the first tap as the iPad backup). Low Power Mode still forces
+  a 30 s lock (explained in Settings). If iPadOS closes the app, `ns-resume` (localStorage, written by `show()`, removed
+  when the reader is closed on purpose) reopens the same song/page/setlist on the next launch (within 12 h).
 - Data lives in IndexedDB (`js/db.js`): scores, files, thumbs, marks, setlists, libraries (one per band), kv.
   Old `folders` are migrated into libraries on load (`js/store.js`).
 - Owner's choices (Nov 24, 2026): libraries replace folders (one per band); half-page turns yes; no bookmarks
